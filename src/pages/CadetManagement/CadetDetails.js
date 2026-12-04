@@ -20,6 +20,7 @@ import { usePermission } from '../../hooks/usePermission';
 import { getPrefixRoute } from '../../lib/utils/routeUtils';
 import { formatDateForInput } from '../../lib/utils/dateUtils';
 import PageHeader from '../../components/common/PageHeader';
+import { cadetPhotoAccept, useCadetPhoto } from '../../hooks/useCadetPhoto';
 import { sanitizePhoneValue } from '../../lib/utils/validationUtils';
 import SubmittedCadetCv from './SubmittedCadetCv';
 
@@ -31,9 +32,7 @@ const CadetDetails = () => {
   const [cadet, setCadet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [photoError, setPhotoError] = useState(null);
+  const { selectedFile, previewUrl, photoError, preparingPhoto, choosePhoto, clearPhoto } = useCadetPhoto();
   const [imageError, setImageError] = useState(false);
   const fileInputRef = React.useRef(null);
   const isInstituteUser = user?.role === 'Institute';
@@ -123,6 +122,7 @@ const CadetDetails = () => {
   }, [id, navigate, reset, returnPath, returnStatePayload, defaultBackPath]);
 
   const onSubmit = async (data) => {
+    if (preparingPhoto) return;
 
     try {
       let payload = { ...data };
@@ -156,36 +156,17 @@ const CadetDetails = () => {
       setImageError(false);
 
       setIsEditing(false);
-      setSelectedFile(null);
-      setPreviewUrl(null);
+      clearPhoto();
     } catch (error) {
       console.error('Error updating cadet:', error);
       toast.error(error.response?.data?.message || 'Failed to update cadet');
     }
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setPhotoError('Image size must be less than 5MB');
-        e.target.value = '';
-        return;
-      }
-      setPhotoError(null);
-      setSelectedFile(file);
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
-      setImageError(false);
-    }
-  };
-
   const cancelEdit = () => {
     setIsEditing(false);
     reset();
-    setSelectedFile(null);
-    setPreviewUrl(null);
-    setPhotoError(null);
+    clearPhoto();
     setImageError(false);
   };
 
@@ -258,7 +239,7 @@ const CadetDetails = () => {
               <Button
                 type='submit'
                 className='gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 rounded-xl shadow-lg shadow-indigo-100 font-semibold transition-all'
-                disabled={isSubmitting}
+                disabled={isSubmitting || preparingPhoto}
               >
                 {isSubmitting ? (
                   <Loader2 className='animate-spin' size={16} />
@@ -292,8 +273,9 @@ const CadetDetails = () => {
               <input
                 type='file'
                 ref={fileInputRef}
-                onChange={handleFileChange}
-                accept='image/*'
+                onChange={choosePhoto}
+                accept={cadetPhotoAccept}
+                disabled={!isEditing || isSubmitting}
                 className='hidden'
               />
               <div
@@ -325,11 +307,9 @@ const CadetDetails = () => {
                   </div>
                 )}
               </div>
-              {photoError && (
-                <p className='text-red-500 text-sm font-medium mt-2 text-center absolute -bottom-6 w-full whitespace-nowrap'>
-                  {photoError}
-                </p>
-              )}
+              {isEditing && !preparingPhoto && !photoError && <p className='mt-2 text-center text-xs text-slate-600'>Photo up to 2 MB</p>}
+              {preparingPhoto && <p role='status' className='mt-2 text-center text-sm text-slate-600'>Preparing photo…</p>}
+              {photoError && <p role='alert' className='mt-2 max-w-xs break-words text-center text-sm font-medium text-red-700'>{photoError}</p>}
             </div>
             <div className='flex-1 text-center md:text-left space-y-2'>
               <div className='space-y-1'>

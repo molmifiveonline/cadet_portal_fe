@@ -18,6 +18,7 @@ import { formatDateForInput } from '../../lib/utils/dateUtils';
 import CadetFormFields from '../../components/cadet/CadetFormFields';
 import { useAuth } from '../../context/AuthContext';
 import { getPrefixRoute } from '../../lib/utils/routeUtils';
+import { cadetPhotoAccept, useCadetPhoto } from '../../hooks/useCadetPhoto';
 import { sanitizePhoneValue } from '../../lib/utils/validationUtils';
 
 const CadetPendingDetails = () => {
@@ -27,9 +28,7 @@ const CadetPendingDetails = () => {
   const { user } = useAuth();
   const [cadet, setCadet] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [photoError, setPhotoError] = useState(null);
+  const { selectedFile, previewUrl, photoError, preparingPhoto, choosePhoto } = useCadetPhoto();
   const [imageError, setImageError] = useState(false);
   const fileInputRef = React.useRef(null);
 
@@ -97,6 +96,7 @@ const CadetPendingDetails = () => {
   }, [id, navigate, reset, returnPath, returnStatePayload, defaultBackPath]);
 
   const onSubmit = async (data) => {
+    if (preparingPhoto) return;
     try {
       let payload = { ...data };
       delete payload.declaration_accepted;
@@ -133,22 +133,6 @@ const CadetPendingDetails = () => {
       toast.error(
         error.response?.data?.message || 'Failed to update cadet details',
       );
-    }
-  };
-
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setPhotoError('Image size must be less than 5MB');
-        e.target.value = '';
-        return;
-      }
-      setPhotoError(null);
-      setSelectedFile(file);
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
-      setImageError(false);
     }
   };
 
@@ -204,7 +188,7 @@ const CadetPendingDetails = () => {
             <Button
               type='submit'
               className='gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg shadow-blue-500/20'
-              disabled={isSubmitting}
+            disabled={isSubmitting || preparingPhoto}
             >
               {isSubmitting ? (
                 <Loader2 className='animate-spin' size={16} />
@@ -224,8 +208,9 @@ const CadetPendingDetails = () => {
                 <input
                   type='file'
                   ref={fileInputRef}
-                  onChange={handleFileChange}
-                  accept='image/*'
+                  onChange={choosePhoto}
+                  accept={cadetPhotoAccept}
+                  disabled={isSubmitting}
                   className='hidden'
                 />
                 <div
@@ -247,11 +232,9 @@ const CadetPendingDetails = () => {
                     <Camera className='text-white w-8 h-8' />
                   </div>
                 </div>
-                {photoError && (
-                  <p className='text-red-500 text-sm font-medium mt-2 text-center absolute -bottom-6 w-full whitespace-nowrap'>
-                    {photoError}
-                  </p>
-                )}
+                {!preparingPhoto && !photoError && <p className='mt-2 text-center text-xs text-slate-600'>Photo up to 2 MB</p>}
+                {preparingPhoto && <p role='status' className='mt-2 text-center text-sm text-slate-600'>Preparing photo…</p>}
+                {photoError && <p role='alert' className='mt-2 max-w-xs break-words text-center text-sm font-medium text-red-700'>{photoError}</p>}
               </div>
               <div className='flex-1 text-center md:text-left'>
                 <h3 className='text-xl font-bold text-gray-800'>
