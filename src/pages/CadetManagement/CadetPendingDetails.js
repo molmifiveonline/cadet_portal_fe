@@ -11,7 +11,7 @@ import {
   ClipboardList
 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
-import api from '../../lib/utils/apiConfig';
+import api, { resolveUploadUrl } from '../../lib/utils/apiConfig';
 import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { formatDateForInput } from '../../lib/utils/dateUtils';
@@ -234,16 +234,7 @@ const CadetPendingDetails = () => {
                 >
                   {(previewUrl || cadet.photo_path) && !imageError ? (
                     <img
-                      src={
-                        previewUrl ||
-                        (cadet.photo_path
-                          ? `${
-                              cadet.photo_path.includes('?')
-                                ? cadet.photo_path + '&'
-                                : cadet.photo_path + '?'
-                            }t=${new Date().getTime()}`
-                          : '')
-                      }
+                      src={previewUrl || resolveUploadUrl(cadet.photo_path)}
                       alt={cadet.name_as_in_indos_cert}
                       className='w-full h-full object-cover'
                       onError={() => setImageError(true)}

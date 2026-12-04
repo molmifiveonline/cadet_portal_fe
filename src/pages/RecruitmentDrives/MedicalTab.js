@@ -21,6 +21,7 @@ import ReusableDataTable from "../../components/common/ReusableDataTable";
 import StageInviteModal from "./StageInviteModal";
 import { formatDateForDisplay } from "../../lib/utils/dateUtils";
 import { getOverallMedicalReportStatus } from "../../lib/utils/medicalReportStatus";
+import { getMedicalDecisionCode, medicalDecisionLabels } from "../../lib/utils/medicalDecision";
 import ConfirmationModal from "../../components/common/ConfirmationModal";
 import CcRecipientsEditor from "../../components/common/CcRecipientsEditor";
 
@@ -113,6 +114,22 @@ const MEDICAL_DECISION_COLORS = {
   pass: "bg-green-100 text-green-700 border border-green-200",
   fail: "bg-red-100 text-red-700 border border-red-200",
   retest: "bg-blue-100 text-blue-700 border border-blue-200",
+};
+
+const medicalDecisionColumn = {
+  field: "medical_final_decision",
+  headerName: "Medical Decision",
+  width: "155px",
+  renderCell: ({ value }) => {
+    if (!value) return "-";
+    const decision = getMedicalDecisionCode(value);
+    const tone = MEDICAL_DECISION_COLORS[decision] || "bg-slate-100 text-slate-700 border border-slate-200";
+    return (
+      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}>
+        {medicalDecisionLabels[decision] || value}
+      </span>
+    );
+  },
 };
 
 const FIT_STATUS_LABELS = {
@@ -601,21 +618,7 @@ const MedicalTab = ({ drive, onRefresh }) => {
 
   const pendingOtherColumns = useMemo(
     () => [
-      {
-        field: "medical_final_decision",
-        headerName: "Medical Decision",
-        width: "140px",
-        renderCell: ({ value }) => {
-          if (!value) return "-";
-          const normalized = value.toLowerCase();
-          const tone = MEDICAL_DECISION_COLORS[normalized] || "bg-slate-100 text-slate-700 border border-slate-200";
-          return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-              {value}
-            </span>
-          );
-        },
-      },
+      medicalDecisionColumn,
       {
         field: "medical_report_results",
         headerName: "Overall Report Status",
@@ -652,21 +655,7 @@ const MedicalTab = ({ drive, onRefresh }) => {
 
   const confirmedColumns = useMemo(
     () => [
-      {
-        field: "medical_final_decision",
-        headerName: "Medical Decision",
-        width: "140px",
-        renderCell: ({ value }) => {
-          if (!value) return "-";
-          const normalized = value.toLowerCase();
-          const tone = MEDICAL_DECISION_COLORS[normalized] || "bg-slate-100 text-slate-700 border border-slate-200";
-          return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-              {value}
-            </span>
-          );
-        },
-      },
+      medicalDecisionColumn,
       {
         field: "assessment_score",
         headerName: "Assessment Final Score",
@@ -812,21 +801,7 @@ const MedicalTab = ({ drive, onRefresh }) => {
           );
         },
       },
-      {
-        field: "medical_final_decision",
-        headerName: "Medical Decision",
-        width: "140px",
-        renderCell: ({ value }) => {
-          if (!value) return "-";
-          const normalized = value.toLowerCase();
-          const tone = MEDICAL_DECISION_COLORS[normalized] || "bg-slate-100 text-slate-700 border border-slate-200";
-          return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-              {value}
-            </span>
-          );
-        },
-      },
+      medicalDecisionColumn,
       // {
       //   field: "psychometric_status",
       //   headerName: "Psychometric",
@@ -873,21 +848,7 @@ const MedicalTab = ({ drive, onRefresh }) => {
 
   const movedToDocumentColumns = useMemo(
     () => [
-      {
-        field: "medical_final_decision",
-        headerName: "Medical Decision",
-        width: "140px",
-        renderCell: ({ value }) => {
-          if (!value) return "-";
-          const normalized = value.toLowerCase();
-          const tone = MEDICAL_DECISION_COLORS[normalized] || "bg-slate-100 text-slate-700 border border-slate-200";
-          return (
-            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-              {value}
-            </span>
-          );
-        },
-      },
+      medicalDecisionColumn,
       // {
       //   field: "fit_status",
       //   headerName: "Fit Status",
@@ -1073,7 +1034,7 @@ const MedicalTab = ({ drive, onRefresh }) => {
                 }
                 title={
                   hasIneligibleSelection
-                    ? "Decision must be Pass or Retest, and every individual report must be Pass"
+                    ? "Decision must be Fit or Temporary unfit, and every individual report must be Pass"
                     : ""
                 }
                 className="gap-2 bg-green-600 text-white hover:bg-green-700 shadow-sm"
@@ -1226,7 +1187,6 @@ const MedicalTab = ({ drive, onRefresh }) => {
                 key: "medical_time",
                 label: "Medical Time",
                 type: "time",
-                required: true,
               },
               {
                 key: "medical_center_id",

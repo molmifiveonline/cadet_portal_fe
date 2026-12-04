@@ -34,6 +34,11 @@ const api = axios.create({
   },
 });
 
+export const resolveUploadUrl = (filePath) =>
+  filePath?.startsWith('/uploads/')
+    ? new URL(filePath, new URL(api.defaults.baseURL, window.location.href)).href
+    : filePath;
+
 // Add a request interceptor to attach the token
 api.interceptors.request.use(
   (config) => {

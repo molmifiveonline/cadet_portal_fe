@@ -74,6 +74,14 @@ const InterviewForm = () => {
     final_decision: 'selected',
   });
 
+  const marks = [...Object.values(formData.evaluation_parameters), formData.evaluation_score]
+    .filter((value) => String(value ?? '').trim())
+    .map(Number)
+    .filter(Number.isFinite);
+  const totalScore = marks.length
+    ? marks.reduce((total, mark) => total + mark, 0).toFixed(2)
+    : (isViewMode ? formData.total_score : '');
+
   const handleParamChange = (field, value) => {
     setFormData((prev) => ({
       ...prev,
@@ -192,8 +200,8 @@ const InterviewForm = () => {
               conduct_manners: evalParams.conduct_manners ?? '',
               general_questions: evalParams.general_questions ?? '',
             },
-            evaluation_score: data.evaluation_score || '',
-            total_score: data.total_score || '',
+            evaluation_score: data.evaluation_score ?? '',
+            total_score: data.total_score ?? '',
             remarks: data.remarks || '',
             comments: data.comments || '',
             final_decision: data.final_decision ? data.final_decision.toLowerCase() : 'selected',
@@ -319,9 +327,7 @@ const InterviewForm = () => {
     // Validation
     const requiredFields = [
       { key: 'interview_date', name: 'Interview Date' },
-      { key: 'interview_time', name: 'Interview Time' },
       { key: 'evaluation_score', name: 'Interview Score (%)' },
-      { key: 'total_score', name: 'Total Score' },
       { key: 'comments', name: 'Comments' },
       { key: 'remarks', name: 'Remarks / Feedback' },
     ];
@@ -384,7 +390,6 @@ const InterviewForm = () => {
       data.append('interviewers', JSON.stringify(formData.interviewers));
       data.append('evaluation_parameters', JSON.stringify(formData.evaluation_parameters));
       data.append('evaluation_score', formData.evaluation_score);
-      data.append('total_score', formData.total_score);
       data.append('remarks', formData.remarks);
       data.append('comments', formData.comments);
       data.append('final_decision', formData.final_decision);
@@ -516,7 +521,7 @@ const InterviewForm = () => {
 
             <div className='space-y-2'>
               <label className='text-sm font-medium text-gray-700'>
-                Interview Time <span className="text-red-500">*</span>
+                Interview Time <span className="text-gray-500">(optional)</span>
               </label>
               <div className='relative'>
                 <Clock className='absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4' />
@@ -525,12 +530,10 @@ const InterviewForm = () => {
                   name='interview_time'
                   value={formData.interview_time}
                   onChange={handleInputChange}
-                  invalid={!!errors.interview_time}
                   className='pl-10'
                   disabled={isViewMode}
                 />
               </div>
-              {errors.interview_time && <p className={errorTextClass}>{errors.interview_time}</p>}
             </div>
 
             <div className='md:col-span-2 space-y-4 border-b pb-6 mb-2'>
@@ -606,6 +609,7 @@ const InterviewForm = () => {
                     type='number'
                     min='0'
                     max='100'
+                    step='any'
                     value={formData.evaluation_parameters.appearance}
                     onChange={(e) => handleParamChange('appearance', e.target.value)}
                     placeholder='0-100'
@@ -623,6 +627,7 @@ const InterviewForm = () => {
                     type='number'
                     min='0'
                     max='100'
+                    step='any'
                     value={formData.evaluation_parameters.communication}
                     onChange={(e) => handleParamChange('communication', e.target.value)}
                     placeholder='0-100'
@@ -640,6 +645,7 @@ const InterviewForm = () => {
                     type='number'
                     min='0'
                     max='100'
+                    step='any'
                     value={formData.evaluation_parameters.conduct_manners}
                     onChange={(e) => handleParamChange('conduct_manners', e.target.value)}
                     placeholder='0-100'
@@ -657,6 +663,7 @@ const InterviewForm = () => {
                     type='number'
                     min='0'
                     max='100'
+                    step='any'
                     value={formData.evaluation_parameters.general_questions}
                     onChange={(e) => handleParamChange('general_questions', e.target.value)}
                     placeholder='0-100'
@@ -679,6 +686,7 @@ const InterviewForm = () => {
                 <Input
                   type='number'
                   name='evaluation_score'
+                  step='any'
                   value={formData.evaluation_score}
                   onChange={handleInputChange}
                   placeholder='0-100'
@@ -691,29 +699,19 @@ const InterviewForm = () => {
             </div>
 
             <div className='space-y-2'>
-              <label className='text-sm font-medium text-gray-700'>
-                Total Score <span className="text-red-500">*</span>
+              <label htmlFor='total_score' className='text-sm font-medium text-gray-700'>
+                Total Score
               </label>
               <div className='relative'>
                 <Star className='absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4' />
                 <Input
                   type='number'
-                  step='0.01'
-                  name='total_score'
-                  value={formData.total_score}
-                  onChange={handleInputChange}
-                  placeholder='Total score'
-                  invalid={!!errors.total_score}
-                  className='pl-10'
-                  disabled={isViewMode}
+                  id='total_score'
+                  value={totalScore}
+                  readOnly
+                  className='bg-slate-50 pl-10'
                 />
               </div>
-              {errors.total_score && <p className={errorTextClass}>{errors.total_score}</p>}
-              {formData.total_score ? (
-                <p className='mt-2 text-xs text-slate-500'>
-                  Recommendation remains manual until the final interview formula is provided.
-                </p>
-              ) : null}
             </div>
 
             <div className='space-y-2'>

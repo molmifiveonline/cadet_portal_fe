@@ -5,14 +5,13 @@ import {
   Edit,
   Eye,
   Plus,
-  Search,
   Send,
 } from "lucide-react";
 import PageLoader from "../../components/common/PageLoader";
 import api from "../../lib/utils/apiConfig";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import ReusableDataTable from "../../components/common/ReusableDataTable";
+import CadetQueueHeader from "./CadetQueueHeader";
 import StageInviteModal from "./StageInviteModal";
 import { formatDateForDisplay } from "../../lib/utils/dateUtils";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -36,6 +35,9 @@ const isAssessmentCompletedStatus = (cadet = {}) =>
 const isAssessmentLocked = (cadet = {}) =>
   hasTwoCompletedAttempts(cadet) ||
   isAssessmentCompletedStatus(cadet);
+
+const canSelectForInvite = (cadet) =>
+  cadet.assessment_invite_eligible !== false && !isAssessmentLocked(cadet);
 
 const getAssessmentRowClassName = (cadet = {}) =>
   String(cadet.assessment_status || "").trim().toLowerCase() === "pass"
@@ -89,7 +91,7 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
   }, [debouncedSearchTerm, perPage]);
 
   const selectedRows = useMemo(
-    () => cadets.filter((cadet) => selectedCadets.includes(cadet.id)),
+    () => cadets.filter((cadet) => selectedCadets.includes(cadet.id) && canSelectForInvite(cadet)),
     [cadets, selectedCadets],
   );
 
@@ -202,7 +204,6 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
     },
     { field: "ces_test", headerName: "CES 1", width: "80px" },
     { field: "ces_test_2", headerName: "CES 2", width: "80px" },
-    { field: "qa_test", headerName: "QA", width: "80px" },
     { field: "english_test", headerName: "English", width: "90px" },
     { field: "essay_writing_mark", headerName: "Essay", width: "80px" },
     {
@@ -250,29 +251,25 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
     },
     {
       field: "mark_for_interview",
-      headerName: "Interview Status",
+      headerName: "Mark for Interview",
       width: "150px",
       align: "center",
-      renderCell: ({ row, value }) => {
-        const assessmentResult = String(row.assessment_status || "")
-          .trim()
-          .toLowerCase();
-
-        if (assessmentResult !== "pass") {
+      renderCell: ({ value }) => {
+        if (value === undefined || value === null || value === "") {
           return (
             <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600">
-              Not decided
+              Not set
             </span>
           );
         }
 
-        return Number(value) ? (
+        return Number(value) === 1 ? (
           <span className="rounded-full bg-blue-100 px-2 py-1 text-xs font-semibold text-blue-700">
-            For Interview
+            Yes
           </span>
         ) : (
           <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-700">
-            Not for Interview
+            No
           </span>
         );
       },
@@ -361,38 +358,28 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-900">Assessment Queue</h2>
-          <p className="text-sm text-slate-500">
-            Shortlisted, in-progress, and failed assessment cadets appear here for scoring and reassessment.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              placeholder="Search cadets..."
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              className="pl-10"
-            />
-          </div>
-
-          {!readOnly ? (
-            <Button
-              variant="outline"
-              onClick={handleSendInviteClick}
-              disabled={selectedRows.length === 0}
-              className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
-            >
-              <Send className="h-4 w-4" />
-              Send Assessment Invite
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <CadetQueueHeader
+        title="Assessment Queue"
+        description="Shortlisted, in-progress, and failed assessment cadets appear here for scoring and reassessment."
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        driveId={drive.id}
+        queue="assessment"
+        readOnly={readOnly}
+        onImported={fetchCadets}
+      >
+        {!readOnly && (
+          <Button
+            variant="outline"
+            onClick={handleSendInviteClick}
+            disabled={selectedRows.length === 0}
+            className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+          >
+            <Send className="h-4 w-4" />
+            Send Assessment Invite
+          </Button>
+        )}
+      </CadetQueueHeader>
 
       <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
         <ReusableDataTable
@@ -400,7 +387,7 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
           rows={cadets}
           loading={loading}
           checkboxSelection={!readOnly}
-          isRowSelectable={!readOnly ? (row) => !isAssessmentLocked(row) : undefined}
+          isRowSelectable={!readOnly ? canSelectForInvite : undefined}
           rowSelectionModel={!readOnly ? selectedCadets : []}
           onRowSelectionModelChange={!readOnly ? setSelectedCadets : undefined}
           getRowClassName={getAssessmentRowClassName}
@@ -444,7 +431,6 @@ const AssessmentTab = ({ drive, onRefresh, readOnly = false }) => {
               key: "assessment_time",
               label: "Assessment Time",
               type: "time",
-              required: true,
             },
             {
               key: "assessment_document",

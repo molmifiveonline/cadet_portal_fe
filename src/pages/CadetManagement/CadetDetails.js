@@ -11,7 +11,7 @@ import {
   Loader2,
   GraduationCap,
 } from 'lucide-react';
-import api from '../../lib/utils/apiConfig';
+import api, { resolveUploadUrl } from '../../lib/utils/apiConfig';
 import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import CadetFormFields from '../../components/cadet/CadetFormFields';
@@ -21,6 +21,7 @@ import { getPrefixRoute } from '../../lib/utils/routeUtils';
 import { formatDateForInput } from '../../lib/utils/dateUtils';
 import PageHeader from '../../components/common/PageHeader';
 import { sanitizePhoneValue } from '../../lib/utils/validationUtils';
+import SubmittedCadetCv from './SubmittedCadetCv';
 
 const CadetDetails = () => {
   const { id } = useParams();
@@ -281,6 +282,8 @@ const CadetDetails = () => {
         </div>
       </PageHeader>
 
+      {!isInstituteUser ? <SubmittedCadetCv key={cadet.id} cadet={cadet} /> : null}
+
       <div className='bg-white rounded-[2rem] shadow-xl shadow-indigo-100/20 border border-gray-100 p-10 animate-in fade-in slide-in-from-bottom-8 duration-700 delay-150'>
         <div className='space-y-8'>
           {/* Photo Section */}
@@ -301,16 +304,7 @@ const CadetDetails = () => {
               >
                 {(previewUrl || cadet.photo_path) && !imageError ? (
                   <img
-                    src={
-                      previewUrl ||
-                      (cadet.photo_path
-                        ? `${
-                            cadet.photo_path.includes('?')
-                              ? cadet.photo_path + '&'
-                              : cadet.photo_path + '?'
-                          }t=${new Date().getTime()}`
-                        : '')
-                    }
+                    src={previewUrl || resolveUploadUrl(cadet.photo_path)}
                     alt={cadet.name_as_in_indos_cert}
                     className='w-full h-full object-cover'
                     onError={() => {

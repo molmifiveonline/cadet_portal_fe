@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   BadgeCheck,
   Building2,
@@ -6,18 +6,14 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
-  CircleDollarSign,
   ClipboardCheck,
-  FileSignature,
-  IdCard,
+  FileCheck,
   Loader2,
   Lock,
   MapPin,
-  RefreshCw,
   Search,
   ShieldCheck,
   Ship,
-  Stethoscope,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -34,46 +30,15 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { usePermission } from "../../hooks/usePermission";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { getPageNumbers } from "../../lib/utils/utils";
+import OnboardingDocumentsDialog from "./OnboardingDocumentsDialog";
 
-const checklistItems = [
-  {
-    key: "passport_verified",
-    label: "Passport Verified",
-    shortLabel: "Passport",
-    icon: IdCard,
-  },
-  {
-    key: "medical_cert_verified",
-    label: "Medical Certificate Verified",
-    shortLabel: "Medical",
-    icon: Stethoscope,
-  },
-  {
-    key: "bank_details_verified",
-    label: "Bank Details Verified",
-    shortLabel: "Bank Details",
-    icon: CircleDollarSign,
-  },
-  {
-    key: "agreement_signed",
-    label: "Agreement Signed",
-    shortLabel: "Agreement",
-    icon: FileSignature,
-  },
-  {
-    key: "final_clearance",
-    label: "Final Clearance",
-    shortLabel: "Final Clearance",
-    icon: ShieldCheck,
-    final: true,
-  },
-];
-
-const preClearanceKeys = checklistItems
-  .filter((item) => !item.final)
-  .map((item) => item.key);
-
-const isChecklistChecked = (value) => value === true || Number(value) === 1;
+const finalClearance = {
+  key: "final_clearance",
+  label: "Final Clearance",
+  icon: ShieldCheck,
+};
 
 const formatDate = (value) => {
   if (!value) return "Date to be added";
@@ -139,7 +104,7 @@ const ChecklistButton = ({ item, checked, blocked, disabled, saving, onChange })
       role="checkbox"
       aria-checked={checked}
       aria-label={item.label}
-      title={blocked ? "Complete the first four items before Final Clearance" : item.label}
+      title={blocked ? "Choose and verify required documents and allocate a vessel before Final Clearance" : item.label}
       disabled={disabled || blocked || saving}
       onClick={() => onChange(!checked)}
       className={`group flex min-h-[62px] min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition focus:outline-none focus:ring-2 focus:ring-[#3a5f9e]/30 focus:ring-offset-1 disabled:cursor-not-allowed ${
@@ -167,8 +132,8 @@ const ChecklistButton = ({ item, checked, blocked, disabled, saving, onChange })
           <Icon size={14} />
         )}
       </span>
-      <span className="min-w-0 text-xs font-semibold leading-4">
-        {item.shortLabel}
+      <span className="min-w-0 break-words text-xs font-semibold leading-4">
+        {item.label}
       </span>
     </button>
   );
@@ -176,66 +141,60 @@ const ChecklistButton = ({ item, checked, blocked, disabled, saving, onChange })
 
 const Onboarding = () => {
   const { hasPermission: canEdit } = usePermission("onboarding", "edit");
-  const [rows, setRows] = useState([]);
-  const [search, setSearch] = useState(
-    () => new URLSearchParams(window.location.search).get("allocation") || "",
-  );
-  const [status, setStatus] = useState("Pending");
-  const [department, setDepartment] = useState("All");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState(() => ({
+    search: new URLSearchParams(window.location.search).get("allocation") || "",
+    status: "Pending",
+    department: "All",
+    page: 1,
+  }));
+  const request = useDebouncedValue(query, 250);
+  const [result, setResult] = useState({
+    request: null,
+    reloadKey: 0,
+    error: "",
+    data: [],
+    pagination: { page: 1, limit: 25, total: 0, totalPages: 0 },
+    summary: { pending: 0, inProgress: 0, onboarded: 0 },
+  });
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(null);
   const [pendingCompletion, setPendingCompletion] = useState(null);
-
-  const load = useCallback(async (showLoader = true) => {
-    try {
-      if (showLoader) setLoading(true);
-      else setRefreshing(true);
-      const response = await api.get("/onboarding");
-      setRows(response.data.data || []);
-    } catch (error) {
-      toast.error(
-        error.response?.data?.message || "Failed to load onboarding queue",
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const [documentDialog, setDocumentDialog] = useState(null);
 
   useEffect(() => {
-    load();
-  }, [load]);
-
-  const counts = useMemo(() => {
-    const pending = rows.filter((row) => row.status === "Pending");
-    return {
-      pending: pending.length,
-      inProgress: pending.filter((row) => Number(row.completed_checks) > 0).length,
-      onboarded: rows.filter((row) => row.status === "Onboarded").length,
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const response = await api.get("/onboarding", {
+          params: { ...request, search: request.search.trim() || undefined },
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) {
+          setResult({ ...response.data, request, reloadKey, error: "" });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setResult((current) => ({
+            ...current,
+            request,
+            reloadKey,
+            error: error.response?.data?.message || "Failed to load the onboarding queue.",
+          }));
+        }
+      }
     };
-  }, [rows]);
+    load();
+    return () => controller.abort();
+  }, [request, reloadKey]);
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return rows.filter((row) => {
-      const matchesStatus = status === "All" || row.status === status;
-      const matchesDepartment =
-        department === "All" || row.department === department;
-      const searchable = [
-        row.name_as_in_indos_cert,
-        row.cadet_unique_id,
-        row.institute_name,
-        row.allocation_number,
-        row.primary_vessel_name,
-        row.secondary_vessel_name,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return matchesStatus && matchesDepartment && (!term || searchable.includes(term));
-    });
-  }, [department, rows, search, status]);
+  const changeFilter = (key, value) => setQuery((current) => ({ ...current, [key]: value, page: 1 }));
+  const changePage = (page) => setQuery((current) => ({ ...current, page }));
+  const refresh = () => setReloadKey((key) => key + 1);
+  const { data: rows, pagination: { page, limit, total, totalPages }, summary: counts, error: loadError } = result;
+  const busy = result.request !== query || result.reloadKey !== reloadKey;
+  const pageNumbers = totalPages <= 7
+    ? Array.from({ length: totalPages }, (_, index) => index + 1)
+    : getPageNumbers(page, totalPages);
 
   const updateChecklist = async (row, key, checked) => {
     const savingKey = `${row.id}:${key}`;
@@ -245,11 +204,7 @@ const Onboarding = () => {
         [key]: checked,
       });
       const updated = response.data.data;
-      setRows((current) =>
-        current.map((item) =>
-          item.id === row.id ? { ...item, ...updated } : item,
-        ),
-      );
+      refresh();
       if (updated.status === "Onboarded") {
         toast.success(`${row.name_as_in_indos_cert} is now Onboarded`);
         setPendingCompletion(null);
@@ -261,19 +216,11 @@ const Onboarding = () => {
       toast.error(
         error.response?.data?.message || "Failed to update checklist",
       );
-      if (error.response?.status === 409) load(false);
+      if (error.response?.status === 409) refresh();
       return false;
     } finally {
       setSaving(null);
     }
-  };
-
-  const handleChecklistChange = (row, item, checked) => {
-    if (item.final && checked) {
-      setPendingCompletion({ row, item });
-      return;
-    }
-    updateChecklist(row, item.key, checked);
   };
 
   return (
@@ -283,6 +230,11 @@ const Onboarding = () => {
         subtitle="Complete final checks for cadets admitted to onboarding"
         icon={ClipboardCheck}
       >
+        {canEdit && (
+          <Button type="button" variant="outline" className="gap-2" onClick={() => setDocumentDialog({})}>
+            <ClipboardCheck size={16} /> Onboarding Document Master
+          </Button>
+        )}
       </PageHeader>
 
       <section className="mb-5 rounded-xl border border-[#3a5f9e]/20 bg-gradient-to-r from-[#3a5f9e]/10 via-blue-50 to-white px-4 py-3.5">
@@ -292,7 +244,7 @@ const Onboarding = () => {
           </span>
           <ChevronRight size={16} className="text-slate-400" />
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#3a5f9e]/20 bg-white px-3 py-1.5 text-[#3a5f9e]">
-            <ClipboardCheck size={14} /> Verify 5 Checks
+            <ClipboardCheck size={14} /> Verify Required Documents
           </span>
           <ChevronRight size={16} className="text-slate-400" />
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-700">
@@ -300,7 +252,7 @@ const Onboarding = () => {
           </span>
         </div>
         <p className="mt-2 text-xs text-slate-600">
-          Cadets enter this queue when a vessel is Allocated. Sending a joining email is optional. Complete the first four checks, then approve Final Clearance with an Allocated vessel.
+          Cadets enter this queue when a vessel is allocated. Choose and verify each cadet’s required documents, then approve Final Clearance.
         </p>
       </section>
 
@@ -335,12 +287,12 @@ const Onboarding = () => {
             <Input
               className="border-slate-300 pl-9 focus-visible:ring-[#3a5f9e]/30"
               placeholder="Search candidate, allocation or vessel"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              value={query.search}
+              onChange={(event) => changeFilter("search", event.target.value)}
             />
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Select value={department} onValueChange={setDepartment}>
+            <Select value={query.department} onValueChange={(value) => changeFilter("department", value)}>
               <SelectTrigger
                 className="w-full border-slate-300 bg-white sm:w-44"
                 aria-label="Filter by department"
@@ -353,7 +305,7 @@ const Onboarding = () => {
                 <SelectItem value="Engine">Engine</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={status} onValueChange={setStatus}>
+            <Select value={query.status} onValueChange={(value) => changeFilter("status", value)}>
               <SelectTrigger
                 className="w-full border-slate-300 bg-white sm:w-44"
                 aria-label="Filter by onboarding status"
@@ -369,8 +321,10 @@ const Onboarding = () => {
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <span>
-            Showing <strong className="text-slate-700">{filtered.length}</strong> of {rows.length} cadets
+          <span aria-live="polite">
+            {busy ? "Loading cadets…" : loadError ? "Results unavailable" : total > 0
+              ? `Showing ${(page - 1) * limit + 1}–${(page - 1) * limit + rows.length} of ${total} matching cadets`
+              : "0 matching cadets"}
           </span>
           {!canEdit && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">
@@ -380,15 +334,19 @@ const Onboarding = () => {
         </div>
       </section>
 
-      <section className="space-y-3">
-        {filtered.map((row) => {
+      <section className="space-y-3" aria-busy={busy}>
+        {!busy && loadError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <p>{loadError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={refresh}>Retry</Button>
+          </div>
+        )}
+        {(!busy && !loadError ? rows : []).map((row) => {
           const locked = row.status === "Onboarded";
-          const completedChecks = Number(row.completed_checks || 0);
-          const totalChecks = Number(row.total_checks || checklistItems.length);
-          const percent = Math.round((completedChecks / totalChecks) * 100);
-          const clearanceReady = preClearanceKeys.every((key) =>
-            isChecklistChecked(row[key]),
-          );
+          const documents = row.document_checklist;
+          const verified = documents?.filter((document) => document.verified).length ?? 0;
+          const percent = documents?.length ? Math.round((verified / documents.length) * 100) : 0;
+          const documentsVerified = Array.isArray(documents) && verified === documents.length;
           const rowSaving = saving?.startsWith(`${row.id}:`);
           const assignments = [
             row.allocation_status === "Allocated" && {
@@ -406,6 +364,7 @@ const Onboarding = () => {
               reportingPort: row.secondary_reporting_port,
             },
           ].filter(Boolean);
+          const clearanceReady = documentsVerified && assignments.length > 0;
 
           return (
             <article
@@ -452,46 +411,54 @@ const Onboarding = () => {
                 </div>
 
                 <div className="min-w-0">
-                  <div className="mb-2 flex items-center justify-between gap-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                       Onboarding Checklist
                     </p>
-                    <span className="whitespace-nowrap text-xs font-bold text-slate-700">
-                      {completedChecks}/{totalChecks} complete
-                    </span>
+                    {canEdit && !locked && (
+                      <Button type="button" variant="outline" size="sm" disabled={rowSaving}
+                        onClick={() => setDocumentDialog({ cadet: row })}>
+                        Choose Documents
+                      </Button>
+                    )}
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                    {checklistItems.map((item) => {
-                      const itemSaving = saving === `${row.id}:${item.key}`;
-                      const checked = isChecklistChecked(row[item.key]);
-                      const blocked = item.final && !clearanceReady && !checked;
-                      return (
-                        <ChecklistButton
-                          key={item.key}
-                          item={item}
-                          checked={checked}
-                          blocked={blocked}
-                          disabled={locked || !canEdit || rowSaving}
-                          saving={itemSaving}
-                          onChange={(checked) =>
-                            handleChecklistChange(row, item, checked)
-                          }
-                        />
-                      );
-                    })}
-                  </div>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          locked ? "bg-emerald-500" : "bg-[#3a5f9e]"
-                        }`}
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                    <span className={`text-xs font-bold ${locked ? "text-emerald-700" : "text-[#3a5f9e]"}`}>
-                      {percent}%
-                    </span>
+                  {documents?.length > 0 ? (
+                    <>
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {documents.map(({ id, name, verified: checked }) => (
+                          <ChecklistButton
+                            key={id}
+                            item={{ label: name, icon: FileCheck }}
+                            checked={checked}
+                            disabled={locked || !canEdit || rowSaving}
+                            saving={saving === `${row.id}:${id}`}
+                            onChange={(checked) => updateChecklist(row, id, checked)}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                          <div className="h-full rounded-full bg-[#3a5f9e] transition-all" style={{ width: `${percent}%` }} />
+                        </div>
+                        <span className="text-xs font-semibold text-slate-700">
+                          {verified} of {documents.length} documents verified
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm text-slate-600">
+                      {documentsVerified ? "No documents required" : "Required documents have yet to be chosen."}
+                    </p>
+                  )}
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    <ChecklistButton
+                      item={finalClearance}
+                      checked={Number(row.final_clearance) === 1}
+                      blocked={!clearanceReady && !locked}
+                      disabled={locked || !canEdit || rowSaving}
+                      saving={saving === `${row.id}:${finalClearance.key}`}
+                      onChange={() => setPendingCompletion(row)}
+                    />
                   </div>
                 </div>
               </div>
@@ -502,7 +469,9 @@ const Onboarding = () => {
                     ? `Completed ${formatDateTime(row.completed_at)}${row.completed_by_name ? ` by ${row.completed_by_name}` : ""}`
                     : clearanceReady
                       ? "Ready for Final Clearance"
-                      : "Complete the first four checks to enable Final Clearance"}
+                      : documentsVerified
+                        ? "Allocate a vessel to enable Final Clearance"
+                        : "Choose and verify the required documents to enable Final Clearance"}
                 </span>
                 {locked && (
                   <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
@@ -514,48 +483,69 @@ const Onboarding = () => {
           );
         })}
 
-        {!filtered.length && (
+        {!busy && !loadError && !rows.length && (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#3a5f9e]/10 text-[#3a5f9e]">
               <ClipboardCheck size={24} />
             </div>
             <h3 className="mt-3 font-bold text-slate-800">
-              {loading ? "Loading onboarding candidates..." : "No candidates found"}
+              No candidates found
             </h3>
-            {!loading && (
-              <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-                {status === "Pending"
-                  ? "There are no CTV Assigned cadets waiting for onboarding with the selected filters."
-                  : status === "Onboarded"
-                    ? "No completed onboarding records match the selected filters."
-                    : "Try clearing the search or changing the filters."}
-              </p>
-            )}
+            <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
+              Try clearing the search or changing the filters.
+            </p>
           </div>
         )}
       </section>
+
+      {totalPages > 1 && !loadError && (
+        <nav aria-label="Onboarding pages" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <span className="text-sm font-medium text-slate-600">Page {page} of {totalPages}</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button type="button" size="sm" variant="outline" disabled={busy || page === 1} onClick={() => changePage(page - 1)}>
+              Previous
+            </Button>
+            {pageNumbers.map((number, index) => number === "..." ? (
+              <span key={`gap-${index}`} aria-hidden="true" className="px-1 text-slate-500">…</span>
+            ) : (
+              <Button key={number} type="button" size="sm" variant={number === page ? "default" : "outline"}
+                aria-label={`Page ${number}`} aria-current={number === page ? "page" : undefined}
+                disabled={busy} onClick={() => changePage(number)}>
+                {number}
+              </Button>
+            ))}
+            <Button type="button" size="sm" variant="outline" disabled={busy || page === totalPages} onClick={() => changePage(page + 1)}>
+              Next
+            </Button>
+          </div>
+        </nav>
+      )}
+
+      {documentDialog && (
+        <OnboardingDocumentsDialog
+          cadet={documentDialog.cadet}
+          onClose={() => setDocumentDialog(null)}
+          onSaved={refresh}
+        />
+      )}
 
       <ConfirmationModal
         isOpen={Boolean(pendingCompletion)}
         onClose={() => setPendingCompletion(null)}
         onConfirm={() => {
           if (!pendingCompletion) return;
-          updateChecklist(
-            pendingCompletion.row,
-            pendingCompletion.item.key,
-            true,
-          );
+          updateChecklist(pendingCompletion, finalClearance.key, true);
         }}
         title="Complete onboarding?"
         message={
           pendingCompletion
-            ? `${pendingCompletion.row.name_as_in_indos_cert} has all required checks completed. Final Clearance will set the cadet status to Onboarded and lock this checklist.`
+            ? `${pendingCompletion.name_as_in_indos_cert} is ready for Final Clearance. Confirm to mark the cadet as Onboarded and lock the checklist.`
             : ""
         }
         confirmText="Mark as Onboarded"
         isLoading={
           pendingCompletion
-            ? saving === `${pendingCompletion.row.id}:final_clearance`
+            ? saving === `${pendingCompletion.id}:${finalClearance.key}`
             : false
         }
         maxWidthClass="max-w-md"

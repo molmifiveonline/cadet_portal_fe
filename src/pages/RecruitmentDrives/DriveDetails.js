@@ -29,7 +29,7 @@ import InterviewTab from "./InterviewTab";
 import MedicalTab from "./MedicalTab";
 import SendEmailModal from "../institutes/SendEmailModal";
 import ShortlistTab from "./ShortlistTab";
-import CadetPreviewModal from "../../components/common/CadetPreviewModal";
+import DriveInstituteSubmission from "./DriveInstituteSubmission";
 import SubmitExcel from "../institutes/SubmitExcel";
 
 const STATUS_COLORS = {
@@ -77,10 +77,6 @@ const DriveDetails = () => {
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [sendingShortlist, setSendingShortlist] = useState(false);
   const [shortlistRefreshTrigger, setShortlistRefreshTrigger] = useState(0);
-  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
-  const [previewCadets, setPreviewCadets] = useState([]);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isInstituteUser = user?.role === "Institute";
 
@@ -130,37 +126,6 @@ const DriveDetails = () => {
     }
   }, [isInstituteUser, location.search, location.state]);
 
-  const handlePreviewSubmit = async () => {
-    try {
-      setPreviewLoading(true);
-      const response = await api.get(`/recruitment-drives/${id}/preview-submit-cadets`);
-      if (response.data.success) {
-        setPreviewCadets(response.data.data);
-        setIsPreviewModalOpen(true);
-      }
-    } catch (error) {
-      console.error("Error fetching preview:", error);
-      toast.error(error.response?.data?.message || "Failed to fetch cadet preview");
-    } finally {
-      setPreviewLoading(false);
-    }
-  };
-
-  const handleSubmitCadets = async () => {
-    try {
-      setIsSubmitting(true);
-      await api.post(`/recruitment-drives/${id}/submit-cadets`);
-      toast.success("Cadets imported into the recruitment drive");
-      setIsPreviewModalOpen(false);
-      await fetchDriveData();
-    } catch (error) {
-      console.error("Error submitting cadets:", error);
-      toast.error(error.response?.data?.message || "Failed to submit cadets");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleSendShortlistEmail = async (cadetIds, cc) => {
     if (!drive?.institute_id) {
       toast.error("Institute information is missing for this drive");
@@ -205,10 +170,6 @@ const DriveDetails = () => {
     !isInstituteUser &&
     !Number(drive?.institute_email_sent) &&
     !Number(drive?.institute_reverted_excel);
-  const canSubmitCadets =
-    !isInstituteUser &&
-    (Number(drive?.has_pending_submission) ||
-      (Number(drive?.institute_reverted_excel) && Number(stats?.total_uploaded || 0) === 0));
   const canSendShortlistEmail =
     !isInstituteUser && Number(drive?.institute_reverted_excel);
   const hasPendingCadetDataRequest =
@@ -375,19 +336,6 @@ const DriveDetails = () => {
             </Permission>
           ) : null}
 
-          {canSubmitCadets ? (
-            <Permission module="recruitment_drives" action="edit">
-              <Button
-                onClick={handlePreviewSubmit}
-                loading={previewLoading}
-                className="flex items-center gap-2 bg-green-600 text-white hover:bg-green-700"
-              >
-                <Users className="h-4 w-4" />
-                Submit Cadets to Drive
-              </Button>
-            </Permission>
-          ) : null}
-
           {!isInstituteUser ? (
             <Permission module="recruitment_drives" action="edit">
               <Button
@@ -402,6 +350,15 @@ const DriveDetails = () => {
           ) : null}
         </div>
       </PageHeader>
+
+      {!isInstituteUser ? (
+        <DriveInstituteSubmission
+          key={drive.id}
+          drive={drive}
+          onViewCadets={() => handleTabChange("cadets")}
+          onImported={() => { handleTabChange("cadets"); fetchDriveData(); }}
+        />
+      ) : null}
 
       {hasPendingCadetDataRequest ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 sm:p-5">
@@ -666,13 +623,6 @@ const DriveDetails = () => {
         onSuccess={fetchDriveData}
       />
 
-      <CadetPreviewModal
-        isOpen={isPreviewModalOpen}
-        onClose={() => setIsPreviewModalOpen(false)}
-        cadets={previewCadets}
-        onConfirm={handleSubmitCadets}
-        loading={isSubmitting}
-      />
     </div>
   );
 };

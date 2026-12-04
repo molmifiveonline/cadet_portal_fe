@@ -66,6 +66,8 @@ const AssessmentForm = () => {
     calculated_score: null,
   });
   const [existingEssay, setExistingEssay] = useState(null);
+  const [showDeleteEssay, setShowDeleteEssay] = useState(false);
+  const [deletingEssay, setDeletingEssay] = useState(false);
   const [previewScore, setPreviewScore] = useState(null);
   const [errors, setErrors] = useState({});
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -94,6 +96,8 @@ const AssessmentForm = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
+      setExistingEssay(null);
+      setEssayFile(null);
       // Fetch cadet details
       const cadetRes = await api.get(`/cadets/${cadet_id}`);
       setCadet(cadetRes.data?.data || null);
@@ -114,11 +118,15 @@ const AssessmentForm = () => {
             essay_writing_mark: data.essay_writing_mark || '',
             remarks: data.remarks || '',
             status: data.status || 'pending',
-            mark_for_interview: !!data.mark_for_interview,
+            mark_for_interview: Number(data.mark_for_interview) === 1,
             calculated_score: data.calculated_score || null,
           });
-          if (data.essay_name) {
-            setExistingEssay(data.essay_name);
+          if (data.has_essay || data.essay_name) {
+            setExistingEssay({
+              id: 'existing-essay',
+              name: data.essay_name || 'Essay document',
+              storedName: data.essay_name || '',
+            });
           }
         }
       } catch (err) {
@@ -148,7 +156,6 @@ const AssessmentForm = () => {
     // Validation
     const requiredFields = [
       { key: 'assessment_date', name: 'Assessment Date' },
-      { key: 'assessment_time', name: 'Assessment Time' },
       { key: 'ces_test', name: 'CES Test (Attempt 1)' },
       { key: 'english_test', name: 'English Test Score' },
       { key: 'essay_writing_mark', name: 'Essay Writing Mark' },
@@ -253,6 +260,23 @@ const AssessmentForm = () => {
     );
   };
 
+  const deleteSavedEssay = async () => {
+    if (isViewMode || !existingEssay || saving || deletingEssay) return;
+    setDeletingEssay(true);
+    try {
+      await api.delete(`/assessments/${cadet_id}/essay`, {
+        params: { expectedName: existingEssay.storedName },
+      });
+      setExistingEssay(null);
+      setShowDeleteEssay(false);
+      toast.success('Essay document deleted.');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to delete essay document.');
+    } finally {
+      setDeletingEssay(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className='flex items-center justify-center p-20'>
@@ -326,7 +350,7 @@ const AssessmentForm = () => {
 
               <div className='space-y-2'>
                 <label className='text-sm font-medium text-gray-700'>
-                  Assessment Time <span className="text-red-500">*</span>
+                  Assessment Time <span className="text-gray-500">(optional)</span>
                 </label>
                 <div className='relative'>
                   <Clock className='absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4' />
@@ -336,11 +360,9 @@ const AssessmentForm = () => {
                     value={formData.assessment_time}
                     onChange={handleInputChange}
                     disabled={isViewMode}
-                    invalid={!!errors.assessment_time}
                     className={inputClass}
                   />
                 </div>
-                {errors.assessment_time && <p className={errorTextClass}>{errors.assessment_time}</p>}
               </div>
 
               <div className='space-y-2'>
@@ -435,13 +457,7 @@ const AssessmentForm = () => {
               <FileUploadPanel
                 title='Upload Essay Document'
                 description='PDF, Word, JPG or PNG.'
-                files={
-                  essayFile
-                    ? [essayFile]
-                    : existingEssay
-                      ? [{ id: 'existing-essay', name: existingEssay }]
-                      : []
-                }
+                files={essayFile ? [essayFile] : existingEssay ? [existingEssay] : []}
                 showFileList={isViewMode || Boolean(essayFile || existingEssay)}
                 emptyMessage='No essay document uploaded.'
                 maxFiles={1}
@@ -449,14 +465,17 @@ const AssessmentForm = () => {
                 canUpload={!isViewMode}
                 uploadLocked={Boolean(essayFile || existingEssay)}
                 uploadButtonLabel='Upload Essay'
-                lockMessage='Delete the selected essay document before uploading another file.'
+                lockMessage='Delete the essay document before uploading another file.'
                 onUpload={(files) => {
                   setEssayFile(files[0]);
                   return true;
                 }}
                 onView={downloadEssay}
-                canDelete={(file) => !isViewMode && file instanceof File}
-                onDelete={() => setEssayFile(null)}
+                canDelete={!isViewMode && !saving && !deletingEssay}
+                onDelete={(file) => {
+                  if (file instanceof File) setEssayFile(null);
+                  else setShowDeleteEssay(true);
+                }}
                 getFileMetadata={(file) =>
                   file instanceof File
                     ? `${file.type?.split('/').pop()?.toUpperCase() || 'FILE'} | ${(file.size / 1024 / 1024).toFixed(2)} MB`
@@ -593,7 +612,7 @@ const AssessmentForm = () => {
               <Button
                 type='submit'
                 className='bg-[#3a5f9e] hover:bg-[#325186] text-white px-8 py-2.5 h-auto rounded-lg shadow-sm font-medium transition-all active:scale-95'
-                disabled={saving}
+                disabled={saving || deletingEssay || showDeleteEssay}
               >
                 {saving ? (
                   <>
@@ -611,6 +630,16 @@ const AssessmentForm = () => {
           </div>
         </form>
       </div>
+      <ConfirmationModal
+        isOpen={!isViewMode && showDeleteEssay}
+        onClose={() => setShowDeleteEssay(false)}
+        onConfirm={deleteSavedEssay}
+        title='Delete essay document?'
+        message='This permanently removes the uploaded file from the assessment.'
+        confirmText='Delete'
+        confirmButtonClass='bg-red-600 hover:bg-red-700 shadow-red-600/20'
+        isLoading={deletingEssay}
+      />
       <ConfirmationModal
         isOpen={showConfirmModal}
         onClose={() => setShowConfirmModal(false)}

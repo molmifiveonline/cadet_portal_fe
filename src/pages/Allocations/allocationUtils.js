@@ -1,3 +1,4 @@
+import { formatTimestampInIndia } from "../../lib/utils/timestampUtils";
 import { isPlanIntimated } from "./communicationUtils";
 
 const inputClass =
@@ -6,10 +7,8 @@ const inputClass =
 const today = new Date().toISOString().slice(0, 10);
 
 const formatRankHistoryDate = (value) => {
-  if (!value) return "Unknown time";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Unknown time";
-  return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const { date, time } = formatTimestampInIndia(value);
+  return date === "-" ? "Unknown time" : `${date}, ${time} IST`;
 };
 
 const formatJoiningDate = (value) => {

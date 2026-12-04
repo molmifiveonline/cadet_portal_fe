@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ListChecks, Search, Edit, Upload, Eye } from 'lucide-react';
@@ -8,16 +8,15 @@ import api from '../../lib/utils/apiConfig';
 import { useAuth } from '../../context/AuthContext';
 import ReusableDataTable from '../../components/common/ReusableDataTable';
 import { Button } from '../../components/ui/button';
+import ShortlistCvUploadDialog from './ShortlistCvUploadDialog';
 
 const InstituteShortlistedCadets = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [cadets, setCadets] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [uploadingCadetId, setUploadingCadetId] = useState(null);
   const [selectedUploadCadet, setSelectedUploadCadet] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const fileInputRef = useRef(null);
   const [pagination, setPagination] = useState({
     current_page: 1,
     per_page: 10,
@@ -154,64 +153,9 @@ const InstituteShortlistedCadets = () => {
     }));
   };
 
-  const handleUploadClick = (cadet) => {
-    setSelectedUploadCadet(cadet);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-      fileInputRef.current.click();
-    }
-  };
-
-  const handleCvTemplateUpload = async (event) => {
-    const file = event.target.files?.[0];
-    const cadet = selectedUploadCadet;
-
-    if (!file || !cadet) return;
-
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      toast.error('Please upload the completed .xlsx pending details template.');
-      event.target.value = '';
-      return;
-    }
-
-    try {
-      setUploadingCadetId(cadet.id);
-      const formData = new FormData();
-      formData.append('file', file);
-      if (cadet.drive_id) {
-        formData.append('drive_id', cadet.drive_id);
-      }
-
-      const response = await api.post(
-        `/cadets/${cadet.id}/cv-template-upload`,
-        formData,
-        {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        },
-      );
-
-      toast.success(
-        response.data?.message || 'Cadet pending details updated successfully',
-      );
-      fetchPendingSummary();
-      fetchShortlistedCadets(
-        pagination.current_page,
-        pagination.per_page,
-        searchTerm,
-        sortConfig,
-      );
-    } catch (error) {
-      const errors = error.response?.data?.errors;
-      const message =
-        Array.isArray(errors) && errors.length > 0
-          ? errors.join('\n')
-          : error.response?.data?.message || 'Failed to upload pending details template';
-      toast.error(message);
-    } finally {
-      setUploadingCadetId(null);
-      setSelectedUploadCadet(null);
-      event.target.value = '';
-    }
+  const refreshAfterCvSubmission = () => {
+    fetchPendingSummary();
+    fetchShortlistedCadets();
   };
 
   const columns = [
@@ -329,7 +273,6 @@ const InstituteShortlistedCadets = () => {
         const canUpload =
           row.can_edit_pending_details &&
           Number(row.institute_detail_filled || 0) !== 1;
-        const isUploading = uploadingCadetId === row.id;
 
         return (
           <div className='flex justify-end gap-1'>
@@ -338,9 +281,9 @@ const InstituteShortlistedCadets = () => {
                 variant='ghost'
                 size='icon'
                 className='h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50'
-                onClick={() => handleUploadClick(row)}
-                disabled={isUploading}
-                title={isUploading ? 'Uploading Excel...' : 'Upload completed Excel'}
+                onClick={() => setSelectedUploadCadet(row)}
+                aria-label='Upload CV and photo'
+                title='Upload CV and photo'
               >
                 <Upload size={16} />
               </Button>
@@ -380,13 +323,14 @@ const InstituteShortlistedCadets = () => {
 
   return (
     <div className='py-6 px-4 md:px-8 bg-slate-50 min-h-screen'>
-      <input
-        ref={fileInputRef}
-        type='file'
-        accept='.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-        className='hidden'
-        onChange={handleCvTemplateUpload}
-      />
+      {selectedUploadCadet && (
+        <ShortlistCvUploadDialog
+          cadet={selectedUploadCadet}
+          driveId={selectedUploadCadet.drive_id}
+          onClose={() => setSelectedUploadCadet(null)}
+          onSubmitted={refreshAfterCvSubmission}
+        />
+      )}
 
       {/* Header */}
       <PageHeader
