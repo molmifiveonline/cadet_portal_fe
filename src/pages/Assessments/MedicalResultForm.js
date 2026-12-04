@@ -12,6 +12,7 @@ import {
   Plus,
 } from 'lucide-react';
 import api from '../../lib/utils/apiConfig';
+import { getMedicalDecisionCode, medicalDecisionLabels } from '../../lib/utils/medicalDecision';
 import ConfirmationModal from '../../components/common/ConfirmationModal';
 import PageHeader from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/button';
@@ -177,7 +178,7 @@ const MedicalResultForm = () => {
 
           setFormData({
             appointments: parsedAppointments.length > 0 ? parsedAppointments : [{ medical_date: new Date().toISOString().split('T')[0], medical_time: '', medical_center_id: '', medical_reports: [] }],
-            final_decision: data.final_decision || 'pass',
+            final_decision: getMedicalDecisionCode(data.final_decision) || 'pass',
             remarks: data.remarks || '',
             report_results: initialReportResults,
           });
@@ -283,8 +284,8 @@ const MedicalResultForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (formData.appointments.some(a => !a.medical_date || !a.medical_time || !a.medical_center_id)) {
-      toast.error('All appointments must have a date, time, and medical center.');
+    if (formData.appointments.some(a => !a.medical_date || !a.medical_center_id)) {
+      toast.error('All appointments must have a date and medical center.');
       return;
     }
     if (cadet && !Number(cadet.institute_detail_filled || 0)) {
@@ -475,20 +476,19 @@ const MedicalResultForm = () => {
 
                     <div className='space-y-2'>
                       <label className='text-sm font-medium text-gray-700'>
-                        Examination Time <span className="text-red-500">*</span>
+                        Examination Time <span className="text-gray-500">(optional)</span>
                       </label>
                       <div className='relative'>
                         <Activity className='absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 h-4 w-4 z-10 pointer-events-none' />
                         <Input
                           type='time'
-                          value={appt.medical_time}
+                          value={appt.medical_time ?? ''}
                           onChange={(e) => {
                             const newAppts = [...formData.appointments];
                             newAppts[index].medical_time = e.target.value;
                             setFormData(p => ({ ...p, appointments: newAppts }));
                           }}
                           className='pl-10 bg-white'
-                          required
                         />
                       </div>
                     </div>
@@ -624,13 +624,13 @@ const MedicalResultForm = () => {
               placeholder='Add specific medical observations...'
             />
             <p className='text-xs text-slate-500'>
-              Cadets marked `Pass` move to the selected stage. Cadets marked `Fail` stop here.
+              Cadets marked Fit proceed to selection. Temporary unfit opens the option to schedule a retest.
             </p>
           </div>
 
           <div className='grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-gray-100'>
             <div className='space-y-2'>
-              <label className='text-sm font-medium text-gray-700'>
+              <label htmlFor='medical-final-decision' className='text-sm font-medium text-gray-700'>
                 Final Decision
               </label>
               <Select
@@ -639,13 +639,13 @@ const MedicalResultForm = () => {
                   setFormData((p) => ({ ...p, final_decision: val }))
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id='medical-final-decision'>
                   <SelectValue placeholder='Select final decision' />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value='pass'>Pass</SelectItem>
-                  <SelectItem value='fail'>Fail</SelectItem>
-                  <SelectItem value='retest'>Retest</SelectItem>
+                  {Object.entries(medicalDecisionLabels).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -720,7 +720,6 @@ const MedicalResultForm = () => {
                 key: "medical_time",
                 label: "Medical Time",
                 type: "time",
-                required: true,
               },
               {
                 key: "medical_center_id",

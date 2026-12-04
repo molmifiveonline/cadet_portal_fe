@@ -412,6 +412,33 @@ it("requires rank-change remarks and retains the selected target rank in the req
   await expectReload();
 });
 
+it("displays rank change and admin remarks timestamps in India time", async () => {
+  const createdAt = "2026-11-20T11:46:00.000Z";
+  allocation.rank_history = [{
+    id: "rank-change-1",
+    action: "MoveDown",
+    from_rank: 2,
+    to_rank: 3,
+    remarks: "Reviewed rank",
+    created_at: createdAt,
+  }];
+  cycle.rank_lists[0].admin_remarks_history = [{
+    id: "rank-reset-1",
+    action: "Reset",
+    remarks: "Restored rank order",
+    created_at: "2026-11-20T18:30:00.000Z",
+  }];
+  render(<AllocationDetail />);
+
+  const viewHistory = await screen.findByRole("button", { name: "View all (1)" });
+  expect(screen.getByText(/20-11-2026, 05:16:00 PM IST/)).toBeInTheDocument();
+  expect(screen.getByText("21-11-2026, 12:00:00 AM IST")).toBeInTheDocument();
+
+  fireEvent.click(viewHistory);
+  expect(screen.getByText("Rank Change History — Example Cadet")).toBeInTheDocument();
+  expect(screen.getByText("20-11-2026, 05:16:00 PM IST")).toHaveAttribute("datetime", createdAt);
+});
+
 it("keeps incomplete lists blocked from finalization", async () => {
   allocation.final_score = null;
   await openWorkflow();

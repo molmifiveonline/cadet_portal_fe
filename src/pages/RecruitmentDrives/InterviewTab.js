@@ -5,14 +5,13 @@ import {
   Edit,
   Eye,
   Plus,
-  Search,
   Send,
 } from "lucide-react";
 import PageLoader from "../../components/common/PageLoader";
 import api from "../../lib/utils/apiConfig";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import ReusableDataTable from "../../components/common/ReusableDataTable";
+import CadetQueueHeader from "./CadetQueueHeader";
 import StageInviteModal from "./StageInviteModal";
 import { formatDateForDisplay } from "../../lib/utils/dateUtils";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -24,11 +23,21 @@ const DECISION_COLORS = {
   pass: "bg-green-100 text-green-700",
   fail: "bg-red-100 text-red-700",
 };
+const DECISION_LABELS = {
+  selected: "Selected",
+  waitlisted: "Waitlisted",
+  rejected: "Release",
+  pass: "Selected",
+  fail: "Release",
+};
 
 const getInterviewRowClassName = (cadet = {}) =>
   String(cadet.interview_final_decision || "").trim().toLowerCase() === "selected"
     ? "bg-emerald-50/50 hover:bg-emerald-50/80 [&>td:not(:last-child)]:!bg-emerald-50/50 [&:hover>td:not(:last-child)]:!bg-emerald-50/80 [&>td:last-child]:!bg-white"
     : "";
+
+const canSelectForInvite = (cadet) =>
+  cadet.interview_invite_eligible == null || Number(cadet.interview_invite_eligible) === 1;
 
 const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
   const navigate = useNavigate();
@@ -73,7 +82,7 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
   }, [debouncedSearchTerm, perPage]);
 
   const selectedRows = useMemo(
-    () => cadets.filter((cadet) => selectedCadets.includes(cadet.id)),
+    () => cadets.filter((cadet) => selectedCadets.includes(cadet.id) && canSelectForInvite(cadet)),
     [cadets, selectedCadets],
   );
 
@@ -206,7 +215,7 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
       field: "evaluation_score",
       headerName: "Score",
       width: "80px",
-      renderCell: ({ value }) => value || "-",
+      renderCell: ({ value }) => value ?? "-",
     },
     {
       field: "total_score",
@@ -221,11 +230,11 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
       width: "120px",
       renderCell: ({ value }) => {
         if (!value) return "-";
-        const normalized = value.toLowerCase();
+        const normalized = value.trim().toLowerCase();
         const tone = DECISION_COLORS[normalized] || "bg-slate-100 text-slate-700";
         return (
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${tone}`}>
-            {value}
+            {DECISION_LABELS[normalized] || value}
           </span>
         );
       },
@@ -299,38 +308,28 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-900">Interview Queue</h2>
-          <p className="text-sm text-slate-500">
-            Only cadets marked for interview appear in this stage.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              placeholder="Search cadets..."
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              className="pl-10"
-            />
-          </div>
-
-          {!readOnly ? (
-            <Button
-              variant="outline"
-              onClick={() => setIsInviteOpen(true)}
-              disabled={selectedRows.length === 0}
-              className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
-            >
-              <Send className="h-4 w-4" />
-              Send Interview Invite
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <CadetQueueHeader
+        title="Interview Queue"
+        description="Cadets marked for interview and cadets with saved interview marks appear here."
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        driveId={drive.id}
+        queue="interview"
+        readOnly={readOnly}
+        onImported={fetchCadets}
+      >
+        {!readOnly && (
+          <Button
+            variant="outline"
+            onClick={() => setIsInviteOpen(true)}
+            disabled={selectedRows.length === 0}
+            className="gap-2 border-blue-200 text-blue-700 hover:bg-blue-50"
+          >
+            <Send className="h-4 w-4" />
+            Send Interview Invite
+          </Button>
+        )}
+      </CadetQueueHeader>
 
       <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
         <ReusableDataTable
@@ -338,6 +337,7 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
           rows={cadets}
           loading={loading}
           checkboxSelection={!readOnly}
+          isRowSelectable={canSelectForInvite}
           rowSelectionModel={!readOnly ? selectedCadets : []}
           onRowSelectionModelChange={!readOnly ? setSelectedCadets : undefined}
           getRowClassName={getInterviewRowClassName}
@@ -381,7 +381,6 @@ const InterviewTab = ({ drive, onRefresh, readOnly = false }) => {
               key: "interview_time",
               label: "Interview Time",
               type: "time",
-              required: true,
             },
             {
               key: "document_link",

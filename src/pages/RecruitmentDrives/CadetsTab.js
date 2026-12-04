@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Edit, Eye, Search, Upload } from "lucide-react";
@@ -18,6 +18,9 @@ import ReusableDataTable from "../../components/common/ReusableDataTable";
 import { getShortlistCriteriaStatus } from "../../lib/utils/shortlistCriteria";
 import { formatDateForDisplay } from "../../lib/utils/dateUtils";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { usePermission } from "../../hooks/usePermission";
+import SubmittedCadetCv from "../CadetManagement/SubmittedCadetCv";
+import ShortlistCvUploadDialog from "../institutes/ShortlistCvUploadDialog";
 
 const STATUS_OPTIONS = [
   "Uploaded",
@@ -54,6 +57,7 @@ const formatPercentage = (value) => {
 
 const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
   const { user } = useAuth();
+  const { hasPermission: canViewCv } = usePermission("cadets", "view");
   const navigate = useNavigate();
   const [cadets, setCadets] = useState([]);
   const [totalCadets, setTotalCadets] = useState(0);
@@ -62,10 +66,9 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
   const debouncedSearchTerm = useDebouncedValue(searchTerm);
   const [selectedStatus, setSelectedStatus] = useState(initialStatus);
   const [selectedUploadCadet, setSelectedUploadCadet] = useState(null);
-  const [uploadingCadetId, setUploadingCadetId] = useState(null);
+  const [selectedCvCadet, setSelectedCvCadet] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
-  const fileInputRef = useRef(null);
   const fetchCadets = useCallback(async () => {
     try {
       setLoading(true);
@@ -120,58 +123,6 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
     });
   }, [cadets, isInstituteUser]);
 
-  const handleUploadClick = (cadet) => {
-    setSelectedUploadCadet(cadet);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-      fileInputRef.current.click();
-    }
-  };
-
-  const handleCvTemplateUpload = async (event) => {
-    const file = event.target.files?.[0];
-    const cadet = selectedUploadCadet;
-
-    if (!file || !cadet) return;
-
-    if (!file.name.toLowerCase().endsWith(".xlsx")) {
-      toast.error("Please upload the completed .xlsx pending details template.");
-      event.target.value = "";
-      return;
-    }
-
-    try {
-      setUploadingCadetId(cadet.id);
-      const formData = new FormData();
-      formData.append("file", file);
-      if (drive?.id) {
-        formData.append("drive_id", drive.id);
-      }
-
-      const response = await api.post(
-        `/cadets/${cadet.id}/cv-template-upload`,
-        formData,
-        {
-          headers: { "Content-Type": "multipart/form-data" },
-        },
-      );
-
-      toast.success(response.data?.message || "Cadet pending details updated successfully");
-      fetchCadets();
-    } catch (error) {
-      const errors = error.response?.data?.errors;
-      const message =
-        Array.isArray(errors) && errors.length > 0
-          ? errors.join("\n")
-          : error.response?.data?.message || "Failed to upload pending details template";
-      toast.error(message);
-    } finally {
-      setUploadingCadetId(null);
-      setSelectedUploadCadet(null);
-      event.target.value = "";
-    }
-  };
-
   const columns = [
     {
       field: "cadet_unique_id",
@@ -192,12 +143,6 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
           {row.name_as_in_indos_cert || "-"}
         </span>
       ),
-    },
-    {
-      field: "roll_no",
-      headerName: "Roll No",
-      width: "120px",
-      renderCell: ({ value }) => value || "-",
     },
     {
       field: "cadet_percentage",
@@ -256,7 +201,7 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
     {
       field: "actions",
       headerName: "View Details",
-      width: "150px",
+      width: isInstituteUser ? "150px" : "208px",
       sortable: false,
       sticky: "right",
       cellClassName: "bg-white",
@@ -265,7 +210,6 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
         const canUpdatePendingDetails =
           !isInstituteUser || row.can_edit_pending_details;
         const canUploadExcel = isInstituteUser && row.can_edit_pending_details;
-        const isUploading = uploadingCadetId === row.id;
 
         return (
           <div className="flex items-center justify-end gap-2">
@@ -280,14 +224,24 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
             >
               <Eye size={16} />
             </Button>
+            {!isInstituteUser && canViewCv && row.has_submitted_cv ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedCvCadet(row)}
+              >
+                View CV
+              </Button>
+            ) : null}
             {canUploadExcel ? (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => handleUploadClick(row)}
-                disabled={isUploading}
+                onClick={() => setSelectedUploadCadet(row)}
                 className="h-8 w-8 p-0 text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700"
-                title={isUploading ? "Uploading Excel..." : "Upload completed Excel"}
+                aria-label="Upload CV and photo"
+                title="Upload CV and photo"
               >
                 <Upload size={16} />
               </Button>
@@ -336,13 +290,14 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
 
   return (
     <div className="space-y-6">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="hidden"
-        onChange={handleCvTemplateUpload}
-      />
+      {selectedUploadCadet && (
+        <ShortlistCvUploadDialog
+          cadet={selectedUploadCadet}
+          driveId={drive.id}
+          onClose={() => setSelectedUploadCadet(null)}
+          onSubmitted={fetchCadets}
+        />
+      )}
 
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
@@ -408,6 +363,13 @@ const CadetsTab = ({ drive, initialStatus = "all", onStatusFilterChange }) => {
           pageSize={perPage}
         />
       </div>
+      {selectedCvCadet ? (
+        <SubmittedCadetCv
+          key={selectedCvCadet.id}
+          cadet={selectedCvCadet}
+          onClose={() => setSelectedCvCadet(null)}
+        />
+      ) : null}
     </div>
   );
 };

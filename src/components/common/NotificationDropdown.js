@@ -145,7 +145,7 @@ const NotificationDropdown = () => {
             )}
           </div>
 
-          {/* <div className="p-3 border-t border-slate-100 bg-slate-50/50 text-center">
+          <div className="p-3 border-t border-slate-100 bg-slate-50/50 text-center">
             <button
               type="button"
               onClick={handleViewHistory}
@@ -153,7 +153,7 @@ const NotificationDropdown = () => {
             >
               View History
             </button>
-          </div> */}
+          </div>
         </div>
       )}
     </div>

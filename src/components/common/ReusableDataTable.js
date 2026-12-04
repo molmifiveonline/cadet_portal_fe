@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { cn } from '../../lib/utils/utils';
+import { cn, getPageNumbers } from '../../lib/utils/utils';
 import {
   Table,
   TableBody,
@@ -62,39 +62,6 @@ function getComparator(order, orderBy) {
   return order === 'desc'
     ? (a, b) => descendingComparator(a, b, orderBy)
     : (a, b) => -descendingComparator(a, b, orderBy);
-}
-
-function getPageNumbers(currentPage, lastPage) {
-  const delta = 1;
-  const range = [];
-  const rangeWithDots = [];
-  let l;
-
-  range.push(1);
-
-  if (lastPage <= 1) return range;
-
-  for (let i = currentPage - delta; i <= currentPage + delta; i++) {
-    if (i < lastPage && i > 1) {
-      range.push(i);
-    }
-  }
-
-  range.push(lastPage);
-
-  for (const i of range) {
-    if (l) {
-      if (i - l === 2) {
-        rangeWithDots.push(l + 1);
-      } else if (i - l !== 1) {
-        rangeWithDots.push('...');
-      }
-    }
-    rangeWithDots.push(i);
-    l = i;
-  }
-
-  return rangeWithDots;
 }
 
 export default function ReusableDataTable({
