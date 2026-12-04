@@ -17,6 +17,10 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
   const [submitting, setSubmitting] = useState(false);
   const currentPhoto = resolveUploadUrl(cadet.photo_path);
   const preview = previewUrl || currentPhoto;
+  const canSubmit = Boolean(workbook || selectedFile) && !preparingPhoto && !submitting;
+  const submitLabel = workbook
+    ? (selectedFile ? 'Submit CV & Photo' : 'Submit CV')
+    : (selectedFile ? 'Save Photo' : 'Submit');
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -26,11 +30,11 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!workbook || preparingPhoto || submitting) return;
+    if (!canSubmit) return;
     setSubmitting(true);
     setSubmissionError('');
     const data = new FormData();
-    data.append('file', workbook);
+    if (workbook) data.append('file', workbook);
     if (driveId) data.append('drive_id', driveId);
     if (selectedFile) data.append('photo', selectedFile);
 
@@ -41,12 +45,12 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
       });
     } catch (error) {
       const { errors, message } = error.response?.data || {};
-      setSubmissionError(Array.isArray(errors) && errors.length ? errors.join('\n') : message || 'Could not submit the CV. Try again.');
+      setSubmissionError(Array.isArray(errors) && errors.length ? errors.join('\n') : message || 'Could not save your submission. Try again.');
       setSubmitting(false);
       return;
     }
 
-    toast.success(response.data?.message || 'CV submitted.');
+    toast.success(response.data?.message || (workbook ? 'CV submitted.' : 'Profile photo saved.'));
     onClose();
     onSubmitted();
   };
@@ -93,6 +97,7 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
                 setSubmissionError('');
               }}
             />
+            <p className='text-xs text-slate-600'>You can submit the CV and photo separately or together.</p>
           </div>
 
           <section className='grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-4 rounded-lg border border-slate-200 p-3 sm:p-4'>
@@ -126,7 +131,7 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
 
         <footer className='flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4 sm:px-6'>
           <Button type='button' variant='outline' onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button type='submit' disabled={!workbook || preparingPhoto || submitting}>{submitting ? 'Submitting…' : 'Submit CV & Photo'}</Button>
+          <Button type='submit' disabled={!canSubmit}>{submitting ? 'Saving…' : submitLabel}</Button>
         </footer>
       </form>
     </dialog>

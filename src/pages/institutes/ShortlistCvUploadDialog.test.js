@@ -59,10 +59,25 @@ test('shows the current photo and submits the CV alone when the replacement is c
   expect(screen.getByRole('img', { name: 'Current cadet photo' })).toHaveAttribute('src', 'https://api.example.test/uploads/current.jpg');
 
   fireEvent.change(screen.getByLabelText('Completed Excel CV'), { target: { files: [workbook] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Submit CV & Photo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Submit CV', exact: true }));
 
   await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
   expect(api.post.mock.calls[1][1].has('photo')).toBe(false);
+});
+
+test('submits only the replacement photo when no CV is selected', async () => {
+  const onSubmitted = jest.fn();
+  render(<ShortlistCvUploadDialog cadet={{ ...cadet, photo_path: '/uploads/current.jpg' }} onClose={jest.fn()} onSubmitted={onSubmitted} />);
+  expect(screen.getByRole('button', { name: 'Submit', exact: true })).toBeDisabled();
+
+  fireEvent.change(screen.getByLabelText('Choose cadet photo'), { target: { files: [photo] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save Photo' }));
+
+  await waitFor(() => expect(onSubmitted).toHaveBeenCalled());
+  const [, [url, formData]] = api.post.mock.calls;
+  expect(url).toBe('/cadets/cadet-1/cv-template-upload');
+  expect(formData.get('photo')).toBe(photo);
+  expect(formData.has('file')).toBe(false);
 });
 
 test('reports the exact photo limit before uploading a large file', () => {

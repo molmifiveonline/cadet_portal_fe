@@ -270,13 +270,9 @@ const InstituteShortlistedCadets = () => {
       cellClassName: 'bg-white',
       headerClassName: 'bg-white',
       renderCell: ({ row }) => {
-        const canUpload =
-          row.can_edit_pending_details &&
-          Number(row.institute_detail_filled || 0) !== 1;
-
         return (
           <div className='flex justify-end gap-1'>
-            {canUpload && (
+            {row.can_edit_pending_details && (
               <Button
                 variant='ghost'
                 size='icon'
