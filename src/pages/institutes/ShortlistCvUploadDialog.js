@@ -4,22 +4,19 @@ import { toast } from 'sonner';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import api, { resolveUploadUrl } from '../../lib/utils/apiConfig';
-
-const maxPhotoBytes = 5 * 1024 * 1024;
+import { cadetPhotoAccept, useCadetPhoto } from '../../hooks/useCadetPhoto';
 
 export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSubmitted }) {
   const dialogRef = useRef(null);
   const photoInputRef = useRef(null);
   const titleId = useId();
   const [workbook, setWorkbook] = useState(null);
-  const [photo, setPhoto] = useState(null);
+  const { selectedFile, previewUrl, photoError, preparingPhoto, choosePhoto, clearPhoto } = useCadetPhoto();
   const [failedPreview, setFailedPreview] = useState(null);
-  const [photoError, setPhotoError] = useState('');
   const [submissionError, setSubmissionError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const currentPhoto = resolveUploadUrl(cadet.photo_path);
-  const preview = photo?.url || currentPhoto;
-  const previewFailed = Boolean(photo && failedPreview === photo.url);
+  const preview = previewUrl || currentPhoto;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -27,35 +24,15 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
     return () => dialog.close();
   }, []);
 
-  useEffect(() => {
-    if (photo) return () => URL.revokeObjectURL(photo.url);
-  }, [photo]);
-
-  const choosePhoto = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    const supportedType = file.type
-      ? ['image/jpeg', 'image/png'].includes(file.type)
-      : /\.(jpe?g|png)$/i.test(file.name);
-    if (!supportedType || file.size > maxPhotoBytes || file.size === 0) {
-      setPhotoError('Choose a JPG or PNG image up to 5 MB.');
-      return;
-    }
-    setPhoto({ file, url: URL.createObjectURL(file) });
-    setPhotoError('');
-    setSubmissionError('');
-  };
-
   const submit = async (event) => {
     event.preventDefault();
-    if (!workbook || previewFailed || submitting) return;
+    if (!workbook || preparingPhoto || submitting) return;
     setSubmitting(true);
     setSubmissionError('');
     const data = new FormData();
     data.append('file', workbook);
     if (driveId) data.append('drive_id', driveId);
-    if (photo) data.append('photo', photo.file);
+    if (selectedFile) data.append('photo', selectedFile);
 
     let response;
     try {
@@ -121,25 +98,26 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
           <section className='grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-4 rounded-lg border border-slate-200 p-3 sm:p-4'>
             <div className='flex aspect-[3/4] items-center justify-center overflow-hidden rounded-md bg-slate-100 text-slate-400'>
               {preview && failedPreview !== preview ? (
-                <img key={preview} src={preview} alt={photo ? 'Selected cadet photo preview' : 'Current cadet photo'} onError={() => setFailedPreview(preview)} className='h-full w-full object-contain' />
+                <img key={preview} src={preview} alt={selectedFile ? 'Selected cadet photo preview' : 'Current cadet photo'} onError={() => setFailedPreview(preview)} className='h-full w-full object-contain' />
               ) : <UserRound size={28} aria-hidden='true' />}
             </div>
             <div className='min-w-0 space-y-2'>
               <h3 className='text-sm font-medium'>Cadet Photo <span className='font-normal text-slate-500'>(optional)</span></h3>
-              <p className='text-xs text-slate-600'>JPG or PNG, up to 5 MB. {currentPhoto && 'The current photo is kept unless you choose a replacement.'}</p>
-              <input ref={photoInputRef} type='file' accept='.jpg,.jpeg,.png,image/jpeg,image/png' aria-label='Choose cadet photo' className='hidden' disabled={submitting} onChange={choosePhoto} />
+              <p className='text-xs text-slate-600'>Image files up to 2 MB. {currentPhoto && 'The current photo is kept unless you choose a replacement.'}</p>
+              <input ref={photoInputRef} type='file' accept={cadetPhotoAccept} aria-label='Choose cadet photo' className='hidden' disabled={submitting} onChange={(event) => { setSubmissionError(''); choosePhoto(event); }} />
               <div className='flex flex-wrap gap-2'>
                 <Button type='button' size='sm' variant='outline' onClick={() => photoInputRef.current.click()} disabled={submitting}>
-                  {currentPhoto || photo ? 'Replace Photo' : 'Upload Photo'}
+                  {currentPhoto || selectedFile ? 'Replace Photo' : 'Upload Photo'}
                 </Button>
-                {photo && (
-                  <Button type='button' size='sm' variant='ghost' onClick={() => { setPhoto(null); setPhotoError(''); setSubmissionError(''); }} disabled={submitting}>
+                {(selectedFile || preparingPhoto || photoError) && (
+                  <Button type='button' size='sm' variant='ghost' onClick={() => { clearPhoto(); setSubmissionError(''); }} disabled={submitting}>
                     {currentPhoto ? 'Keep Current Photo' : 'Remove Selection'}
                   </Button>
                 )}
               </div>
-              {photo && <p className='truncate text-xs text-slate-600' title={photo.file.name}>{photo.file.name}</p>}
-              {(photoError || previewFailed) && <p role='alert' className='text-sm text-red-700'>{photoError || 'This photo could not be opened. Choose another image.'}</p>}
+              {preparingPhoto && <p role='status' className='text-xs text-slate-600'>Preparing photo…</p>}
+              {selectedFile && <p className='truncate text-xs text-slate-600' title={selectedFile.name}>{selectedFile.name}</p>}
+              {photoError && <p role='alert' className='break-words text-sm text-red-700'>{photoError}</p>}
             </div>
           </section>
 
@@ -148,7 +126,7 @@ export default function ShortlistCvUploadDialog({ cadet, driveId, onClose, onSub
 
         <footer className='flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4 sm:px-6'>
           <Button type='button' variant='outline' onClick={onClose} disabled={submitting}>Cancel</Button>
-          <Button type='submit' disabled={!workbook || previewFailed || submitting}>{submitting ? 'Submitting…' : 'Submit CV & Photo'}</Button>
+          <Button type='submit' disabled={!workbook || preparingPhoto || submitting}>{submitting ? 'Submitting…' : 'Submit CV & Photo'}</Button>
         </footer>
       </form>
     </dialog>

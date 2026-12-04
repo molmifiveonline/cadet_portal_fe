@@ -98,6 +98,9 @@ const CadetQueueImportDialog = ({ workbookPath, onClose, onImported }) => {
           <p className="text-sm text-slate-600">
             Blank cells keep their saved values. Interviewer names and designations apply to the cadets in this upload.
           </p>
+          <p className="text-sm text-slate-600">
+            The DATE field at the bottom sets both the Assessment Date and Interview Date for all cadets in the workbook.
+          </p>
           {importFailure && (
             <div role="alert" className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
               <p>{importFailure.message || "Could not import the workbook."}</p>

@@ -15,13 +15,12 @@ import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import CadetFormFields from '../../components/cadet/CadetFormFields';
 import api from '../../lib/utils/apiConfig';
+import { cadetPhotoAccept, useCadetPhoto } from '../../hooks/useCadetPhoto';
 import { sanitizePhoneValue } from '../../lib/utils/validationUtils';
 
 const AddCadetForm = () => {
   const navigate = useNavigate();
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [photoError, setPhotoError] = useState(null);
+  const { selectedFile, previewUrl, photoError, preparingPhoto, choosePhoto } = useCadetPhoto();
   const fileInputRef = useRef(null);
   const [loading, setLoading] = useState(false);
 
@@ -33,22 +32,8 @@ const AddCadetForm = () => {
     formState: { errors },
   } = useForm();
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setPhotoError('Image size must be less than 5MB');
-        e.target.value = '';
-        return;
-      }
-      setPhotoError(null);
-      setSelectedFile(file);
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
-    }
-  };
-
   const onSubmit = async (data) => {
+    if (preparingPhoto) return;
     setLoading(true);
     try {
       let payload = { ...data };
@@ -122,7 +107,7 @@ const AddCadetForm = () => {
           <Button
             type='submit'
             className='gap-2 bg-blue-600 hover:bg-blue-700 text-white'
-            disabled={loading}
+            disabled={loading || preparingPhoto}
           >
             {loading ? (
               <Loader2 className='animate-spin' size={16} />
@@ -142,8 +127,9 @@ const AddCadetForm = () => {
               <input
                 type='file'
                 ref={fileInputRef}
-                onChange={handleFileChange}
-                accept='image/*'
+                onChange={choosePhoto}
+                accept={cadetPhotoAccept}
+                disabled={loading}
                 className='hidden'
               />
               <div
@@ -169,16 +155,13 @@ const AddCadetForm = () => {
                   <Camera className='text-white w-8 h-8' />
                 </div>
               </div>
-              {photoError && (
-                <p className='text-red-500 text-sm font-medium mt-2 text-center absolute -bottom-6 w-full whitespace-nowrap'>
-                  {photoError}
-                </p>
-              )}
+            {preparingPhoto && <p role='status' className='mt-2 text-center text-sm text-slate-600'>Preparing photo…</p>}
+            {photoError && <p role='alert' className='mt-2 max-w-xs break-words text-center text-sm font-medium text-red-700'>{photoError}</p>}
             </div>
             <div className='flex-1 text-center md:text-left'>
               <h3 className='text-xl font-bold text-gray-800'>Cadet Photo</h3>
               <p className='text-gray-500 font-medium'>
-                Upload a recent passport size photograph
+                Upload a recent passport-size photo up to 2 MB.
               </p>
             </div>
           </div>
