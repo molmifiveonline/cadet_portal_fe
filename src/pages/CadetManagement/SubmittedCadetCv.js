@@ -20,6 +20,7 @@ export default function SubmittedCadetCv({ cadet, onClose }) {
   const [selectedId, setSelectedId] = useState("");
   const [preview, setPreview] = useState(null);
   const [downloading, setDownloading] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const dialogRef = useRef(null);
   const titleId = useId();
   const historyId = useId();
@@ -77,6 +78,21 @@ export default function SubmittedCadetCv({ cadet, onClose }) {
     }
   };
 
+  const downloadWithPhoto = async () => {
+    setDownloadingPdf(true);
+    try {
+      const [{ data }, { downloadCadetCvPdf }] = await Promise.all([
+        api.get(`/cadets/${cadet.id}/cv-profile`),
+        import("../../lib/utils/cadetCvPdf"),
+      ]);
+      downloadCadetCvPdf(data.data);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not download the CV with photo.");
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const retryHistory = () => {
     setHistoryError(false);
     setRevision((value) => value + 1);
@@ -86,7 +102,7 @@ export default function SubmittedCadetCv({ cadet, onClose }) {
     <>
       {!dialogOnly ? (
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="flex min-w-0 items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
                 <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
@@ -108,14 +124,19 @@ export default function SubmittedCadetCv({ cadet, onClose }) {
                 )}
               </div>
             </div>
-            {latest ? (
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => download(latest)} disabled={downloading}>
-                  <Download className="mr-2 h-4 w-4" /> {downloading ? "Downloading…" : "Download CV"}
-                </Button>
-                <Button type="button" size="sm" onClick={() => setOpen(true)}>Preview CV</Button>
-              </div>
-            ) : null}
+            <div className="flex shrink-0 flex-wrap gap-2">
+              {latest ? (
+                <>
+                  <Button type="button" variant="outline" size="sm" onClick={() => download(latest)} disabled={downloading}>
+                    <Download className="mr-2 h-4 w-4" /> {downloading ? "Downloading…" : "Download CV"}
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => setOpen(true)}>Preview CV</Button>
+                </>
+              ) : null}
+              <Button type="button" variant="outline" size="sm" onClick={downloadWithPhoto} disabled={downloadingPdf}>
+                <Download className="mr-2 h-4 w-4" /> {downloadingPdf ? "Preparing PDF…" : "Download CV with Photo"}
+              </Button>
+            </div>
           </div>
         </section>
       ) : null}

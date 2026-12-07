@@ -6,10 +6,12 @@ import SubmittedCadetCv from "../CadetManagement/SubmittedCadetCv";
 import { usePermission } from "../../hooks/usePermission";
 import api from "../../lib/utils/apiConfig";
 import { downloadWorkbook } from "../../lib/utils/downloadWorkbook";
+import { downloadCadetCvPdf } from "../../lib/utils/cadetCvPdf";
 
 jest.mock("../../hooks/usePermission", () => ({ usePermission: jest.fn() }));
 jest.mock("../../lib/utils/apiConfig", () => ({ get: jest.fn(), post: jest.fn() }));
 jest.mock("../../lib/utils/downloadWorkbook", () => ({ downloadWorkbook: jest.fn() }));
+jest.mock("../../lib/utils/cadetCvPdf", () => ({ downloadCadetCvPdf: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const drive = { id: "drive-1", drive_name: "Example Deck 2026", status: "Received" };
@@ -73,4 +75,18 @@ test("shows the latest submitted CV and lets admins preview and download a previ
   fireEvent.click(download);
   expect(downloadWorkbook).toHaveBeenLastCalledWith("/cadets/cadet-1/cv-submissions/old/download", "Original CV.xlsx");
   await waitFor(() => expect(download).toBeEnabled());
+});
+
+test("downloads the current CV with its photo beside the original CV actions", async () => {
+  const latest = { id: "new", original_name: "Submitted CV.xlsx", created_at: "2026-12-01T12:00:00Z" };
+  const profile = { name: "Example Cadet", sections: [], photo: "data:image/jpeg;base64,example" };
+  api.get.mockImplementation((url) => Promise.resolve({
+    data: { data: url.endsWith("/cv-profile") ? profile : [latest] },
+  }));
+  render(<SubmittedCadetCv cadet={{ id: "cadet-1" }} />);
+  expect(await screen.findByRole("button", { name: "Preview CV" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Download CV", exact: true })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Download CV with Photo" }));
+  await waitFor(() => expect(downloadCadetCvPdf).toHaveBeenCalledWith(profile));
+  expect(api.get).toHaveBeenCalledWith("/cadets/cadet-1/cv-profile");
 });
