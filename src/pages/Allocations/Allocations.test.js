@@ -1,6 +1,6 @@
 import React from "react";
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Allocations from "./index";
 import api from "../../lib/utils/apiConfig";
 import { usePermission } from "../../hooks/usePermission";
@@ -33,7 +33,46 @@ beforeEach(() => {
       allocated_count: 1,
     },
   ];
-  api.get.mockImplementation(async () => ({ data: { data: cycles } }));
+  api.get.mockImplementation(async (_path, { params }) => {
+    const enabled = cycles.filter((cycle) => !cycle.deleted_at);
+    const matching = cycles.filter((cycle) => cycle.allocation_number.includes(params.search));
+    const start = (params.page - 1) * params.limit;
+    return { data: {
+      data: matching.slice(start, start + params.limit),
+      page: params.page,
+      limit: params.limit,
+      total: matching.length,
+      summary: {
+        candidates: enabled.reduce((count, cycle) => count + cycle.candidate_count, 0),
+        allocated: enabled.reduce((count, cycle) => count + cycle.allocated_count, 0),
+        finalizedLists: 0,
+        enabledCount: enabled.length,
+      },
+    } };
+  });
+});
+
+it("loads 12 cycles at a time, shows the full totals and restarts paging on search", async () => {
+  cycles = Array.from({ length: 14 }, (_, index) => ({
+    ...cycles[0], id: `cycle-${index}`, allocation_number: `CTV-${100 + index}`,
+  }));
+  render(<Allocations />);
+  expect(await screen.findByRole("status")).toHaveTextContent("Showing 12 of 14 allocation cycles");
+  expect(screen.getByText("Total Cadets").parentElement).toHaveTextContent("28");
+  expect(screen.queryByText("CTV-113")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Load More Allocations" }));
+  expect(await screen.findByText("CTV-113")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Showing 14 of 14 allocation cycles");
+  expect(screen.queryByRole("button", { name: "Load More Allocations" })).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Search allocation cycles" }), { target: { value: "CTV-113" } });
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Showing 1 of 1 allocation cycle"));
+  expect(api.get).toHaveBeenLastCalledWith("/allocations", expect.objectContaining({
+    params: expect.objectContaining({ page: 1, limit: 12, search: "CTV-113" }),
+  }));
+  expect(screen.getByText("Total Cadets").parentElement).toHaveTextContent("28");
+  expect(screen.queryByText("CTV-100")).not.toBeInTheDocument();
 });
 
 it("keeps disabled history visible and excludes its cadets from active totals", async () => {

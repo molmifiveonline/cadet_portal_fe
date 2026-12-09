@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Anchor,
@@ -29,9 +29,12 @@ import {
   SelectValue,
 } from '../../components/ui/select';
 import { usePermission } from '../../hooks/usePermission';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import DisabledAllocationNotice from './components/DisabledAllocationNotice';
 
 const currentYear = new Date().getFullYear();
+const pageSize = 12;
+const emptySummary = { candidates: 0, allocated: 0, finalizedLists: 0, enabledCount: 0 };
 
 const toNumber = (value) => Number(value || 0);
 
@@ -105,6 +108,11 @@ const Allocations = () => {
   const { hasPermission: canEdit } = usePermission('allocations', 'edit');
   const [cycles, setCycles] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState(emptySummary);
+  const requestRef = useRef(null);
   const [year, setYear] = useState(currentYear);
   const [yearError, setYearError] = useState('');
   const [department, setDepartment] = useState('');
@@ -112,6 +120,7 @@ const Allocations = () => {
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState('');
+  const searchTerm = useDebouncedValue(search.trim());
   const [statusFilter, setStatusFilter] = useState('All');
   const [departmentFilter, setDepartmentFilter] = useState(() => {
     const department = new URLSearchParams(window.location.search).get(
@@ -120,66 +129,44 @@ const Allocations = () => {
     return ['Deck', 'Engine'].includes(department) ? department : 'All';
   });
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const cycleResponse = await api.get('/allocations');
-      setCycles(cycleResponse.data.data || []);
-    } catch (error) {
-      toast.error(
-        error.response?.data?.message || 'Failed to load allocation cycles',
-      );
-    } finally {
-      setLoading(false);
+  const load = useCallback(async (nextPage = 1) => {
+    requestRef.current?.abort();
+    const request = new AbortController();
+    requestRef.current = request;
+    const append = nextPage > 1;
+    setLoading(!append);
+    setLoadingMore(append);
+    if (!append) {
+      setCycles([]);
+      setTotal(0);
     }
-  }, []);
+    try {
+      const { data } = await api.get('/allocations', {
+        params: { page: nextPage, limit: pageSize, search: searchTerm, department: departmentFilter, status: statusFilter },
+        signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      setCycles((current) => {
+        if (!append) return data.data;
+        return [...new Map([...current, ...data.data].map((cycle) => [cycle.id, cycle])).values()];
+      });
+      setPage(data.page);
+      setTotal(data.total);
+      setSummary(data.summary);
+    } catch (error) {
+      if (!request.signal.aborted) toast.error(error.response?.data?.message || 'Failed to load allocation cycles');
+    } finally {
+      if (!request.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }, [searchTerm, departmentFilter, statusFilter]);
 
   useEffect(() => {
     load();
+    return () => requestRef.current?.abort();
   }, [load]);
-
-  const summary = useMemo(() => {
-    const enabledCycles = cycles.filter((cycle) => !cycle.deleted_at);
-    const candidates = enabledCycles.reduce(
-      (total, cycle) => total + toNumber(cycle.candidate_count),
-      0,
-    );
-    const allocated = enabledCycles.reduce(
-      (total, cycle) => total + toNumber(cycle.allocated_count),
-      0,
-    );
-    const finalizedLists = enabledCycles.filter(
-      (cycle) => cycle.rank_list_status === 'Finalized',
-    ).length;
-    return {
-      candidates,
-      allocated,
-      finalizedLists,
-      enabledCount: enabledCycles.length,
-    };
-  }, [cycles]);
-
-  const filteredCycles = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return cycles.filter((cycle) => {
-      const matchesSearch =
-        !term ||
-        String(cycle.allocation_number || '')
-          .toLowerCase()
-          .includes(term) ||
-        String(cycle.allocation_year || '').includes(term) ||
-        String(cycle.department || '')
-          .toLowerCase()
-          .includes(term);
-      const matchesStatus =
-        statusFilter === 'All' || getCycleStage(cycle) === statusFilter;
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        (departmentFilter === 'All' || cycle.department === departmentFilter)
-      );
-    });
-  }, [cycles, search, statusFilter, departmentFilter]);
 
   const openCreateModal = () => {
     setYear(currentYear);
@@ -350,16 +337,29 @@ const Allocations = () => {
             <CycleCardSkeleton key={item} />
           ))}
         </div>
-      ) : filteredCycles.length ? (
-        <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-          {filteredCycles.map((cycle) => (
-            <CycleCard
-              key={cycle.id}
-              cycle={cycle}
-              onOpen={() => navigate(`/allocations/${cycle.id}`)}
-            />
-          ))}
-        </div>
+      ) : cycles.length ? (
+        <>
+          <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+            {cycles.map((cycle) => (
+              <CycleCard
+                key={cycle.id}
+                cycle={cycle}
+                onOpen={() => navigate(`/allocations/${cycle.id}`)}
+              />
+            ))}
+          </div>
+          <div className="mt-8 flex flex-col items-center gap-3">
+            <p className="text-sm font-medium text-slate-500" role="status">
+              Showing <span className="font-semibold text-slate-800">{cycles.length}</span> of{' '}
+              <span className="font-semibold text-slate-800">{total}</span> allocation {total === 1 ? 'cycle' : 'cycles'}
+            </p>
+            {page * pageSize < total && (
+              <Button type="button" variant="outline" onClick={() => load(page + 1)} disabled={loadingMore}>
+                {loadingMore ? 'Loading...' : 'Load More Allocations'}
+              </Button>
+            )}
+          </div>
+        </>
       ) : (
         <EmptyState
           filtered={Boolean(
