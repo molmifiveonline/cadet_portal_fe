@@ -26,6 +26,8 @@ import {
 import { usePermission } from "../../hooks/usePermission";
 import { formatDateForDisplay } from "../../lib/utils/dateUtils";
 
+const assessmentMaxScore = 100;
+
 const AssessmentTypes = () => {
   const { hasPermission: canManage } = usePermission("allocation-masters", "manage");
   const { hasPermission: canCreate } = usePermission("allocation-masters", "create");
@@ -274,13 +276,13 @@ const AssessmentTypes = () => {
       ),
     },
     {
-      field: "maximum_score",
+      field: "default_max_score",
       headerName: "Maximum Score",
       width: "160px",
       sortable: false,
-      renderCell: () => (
+      renderCell: ({ value }) => (
         <span>
-          <span className="font-semibold text-slate-900">10</span>
+          <span className="font-semibold text-slate-900">{Number(value ?? assessmentMaxScore)}</span>
           <span className="text-slate-500"> marks</span>
         </span>
       ),
@@ -374,7 +376,7 @@ const AssessmentTypes = () => {
 
       <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
         Every Assessment Type is general, applies to both departments, and has a
-        fixed maximum score of <strong>100</strong>. Only active types are copied
+        fixed maximum score of <strong>{assessmentMaxScore}</strong>. Only active types are copied
         into newly created allocation cycles; existing cycles keep their saved
         snapshot.
       </div>
@@ -464,7 +466,7 @@ const AssessmentTypes = () => {
             <strong>Applies to:</strong> Deck and Engine
           </p>
           <p>
-            <strong>Maximum score:</strong> 100
+            <strong>Maximum score:</strong> {assessmentMaxScore}
           </p>
         </div>
       </ConfirmationModal>

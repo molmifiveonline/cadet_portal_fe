@@ -22,12 +22,18 @@ beforeEach(() => {
           id: 'assessment',
           name: 'Navigation',
           status: 'Active',
-          default_max_score: 100,
+          default_max_score: '100.00',
         },
       ],
     },
   });
   api.post.mockResolvedValue({ data: { success: true } });
+});
+
+it('shows the saved maximum score in the master table', async () => {
+  usePermission.mockReturnValue({ hasPermission: true });
+  render(<AssessmentTypes />);
+  expect(await screen.findByRole('cell', { name: '100 marks' })).toBeInTheDocument();
 });
 
 it.each([
