@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { usePermission } from "../../hooks/usePermission";
 import api from "../../lib/utils/apiConfig";
+import { formatTimestampInIndia } from "../../lib/utils/timestampUtils";
 import { toast } from "sonner";
 import { Anchor, ArrowLeft } from "lucide-react";
 import PageLoader from "../../components/common/PageLoader";
@@ -86,6 +87,22 @@ export default function AllocationDetail() {
       >
         {canEdit && <DisableAllocationButton key={cycle.id} cycle={cycle} onDisabled={load} />}
       </PageHeader>
+      <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-3 rounded-xl border bg-white px-4 py-3">
+        {[
+          ["Created Date", cycle.created_at],
+          ["Last Updated", cycle.last_updated_at || cycle.updated_at || cycle.created_at],
+        ].map(([label, timestamp]) => {
+          const { date, time } = formatTimestampInIndia(timestamp);
+          return (
+            <div key={label}>
+              <dt className="text-xs font-medium text-slate-500">{label}</dt>
+              <dd className="mt-1 text-sm font-semibold text-slate-800">
+                {date === "-" ? "-" : <time dateTime={timestamp}>{date}, {time} IST</time>}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
       <DisabledAllocationNotice cycle={cycle} />
       <div className="mb-6 flex flex-wrap gap-2 rounded-xl border bg-white p-2">
         {[

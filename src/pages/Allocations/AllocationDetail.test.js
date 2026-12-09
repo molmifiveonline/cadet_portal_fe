@@ -92,6 +92,9 @@ beforeEach(() => {
     allocation_number: "ALLOC-001",
     allocation_year: 2026,
     department: "Deck",
+    created_at: "2026-12-01T20:00:00.000Z",
+    updated_at: "2026-12-02T00:00:00.000Z",
+    last_updated_at: "2026-12-04T19:15:00.000Z",
     rank_lists: [
       {
         id: "list-1",
@@ -180,6 +183,16 @@ const allowDisable = () => {
   allocation.secondary_joining_plan_id = null;
   allocation.onboarding_status = null;
 };
+
+it("shows the allocation creation and latest workflow timestamps in India time", async () => {
+  render(<AllocationDetail />);
+  const created = await screen.findByText("02-12-2026, 01:30:00 AM IST");
+  expect(created).toHaveAttribute("datetime", cycle.created_at);
+  expect(created.closest("div")).toHaveTextContent("Created Date");
+  const latest = screen.getByText("05-12-2026, 12:45:00 AM IST");
+  expect(latest).toHaveAttribute("datetime", cycle.last_updated_at);
+  expect(latest.closest("div")).toHaveTextContent("Last Updated");
+});
 
 it("requires a reason, disables the selected allocation once, and reloads it as read-only history", async () => {
   allowDisable();
