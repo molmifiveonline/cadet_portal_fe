@@ -760,7 +760,7 @@ const InterviewForm = () => {
                   Write Interview Notes
                 </h3>
                 <p className='mt-1 text-xs text-slate-500'>
-                  Write with S Pen, touch, or mouse and save as PDF.
+                  Write on TRG 203 with S Pen, touch, or mouse and save as PDF.
                 </p>
               </div>
               {!isViewMode ? (

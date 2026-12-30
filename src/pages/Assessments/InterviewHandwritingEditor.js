@@ -4,12 +4,12 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { jsPDF } from 'jspdf';
 import {
   ChevronLeft,
   ChevronRight,
   Eraser,
   FilePlus2,
+  Hand,
   Loader2,
   PenLine,
   Save,
@@ -19,6 +19,9 @@ import {
 import { toast } from 'sonner';
 import api from '../../lib/utils/apiConfig';
 import ConfirmationModal from '../../components/common/ConfirmationModal';
+import templatePdf from './assets/trg-203-preliminary-interview-sheet.pdf';
+import templatePreview from './assets/trg-203-preliminary-interview-sheet.png';
+import { createInterviewNotesPdf } from './interviewNotesPdf';
 
 const CANVAS_WIDTH = 1240;
 const CANVAS_HEIGHT = 1754;
@@ -56,7 +59,7 @@ const InterviewHandwritingEditor = ({
   onSaved,
 }) => {
   const canvasRef = useRef(null);
-  const drawingRef = useRef(false);
+  const activePointerRef = useRef(null);
   const lastPointRef = useRef(null);
   const pagesRef = useRef([null]);
   const loadTokenRef = useRef(0);
@@ -67,10 +70,14 @@ const InterviewHandwritingEditor = ({
   const [strokeSize, setStrokeSize] = useState(6);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [templateStatus, setTemplateStatus] = useState('loading');
   const [pageLoading, setPageLoading] = useState(false);
   const [showPageActionConfirmation, setShowPageActionConfirmation] =
     useState(false);
   const [showDiscardConfirmation, setShowDiscardConfirmation] = useState(false);
+  const isTemplatePage = currentPage === 0;
+  const isScrolling = tool === 'scroll';
+  const editorBusy = saving || pageLoading || templateStatus !== 'ready';
 
   const renderPage = useCallback((pageIndex) => {
     const canvas = canvasRef.current;
@@ -91,10 +98,12 @@ const InterviewHandwritingEditor = ({
     image.onload = () => {
       if (loadTokenRef.current !== token || !canvasRef.current) return;
       context.clearRect(0, 0, canvas.width, canvas.height);
+      context.globalCompositeOperation = 'source-over';
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       setPageLoading(false);
     };
     image.onerror = () => {
+      if (loadTokenRef.current !== token || !canvasRef.current) return;
       setPageLoading(false);
       toast.error(`Page ${pageIndex + 1} could not be restored`);
     };
@@ -114,13 +123,6 @@ const InterviewHandwritingEditor = ({
     window.addEventListener('beforeunload', warnBeforeLeaving);
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [dirty]);
-
-  const saveCurrentPageSnapshot = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return pagesRef.current;
-    pagesRef.current[currentPage] = canvas.toDataURL('image/png');
-    return pagesRef.current;
-  }, [currentPage]);
 
   const getCanvasPoint = (event) => {
     const canvas = canvasRef.current;
@@ -146,7 +148,7 @@ const InterviewHandwritingEditor = ({
   };
 
   const handlePointerDown = (event) => {
-    if (pageLoading) return;
+    if (editorBusy || isScrolling || activePointerRef.current !== null || event.isPrimary === false) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     const canvas = canvasRef.current;
@@ -154,7 +156,7 @@ const InterviewHandwritingEditor = ({
     const point = getCanvasPoint(event);
 
     canvas.setPointerCapture?.(event.pointerId);
-    drawingRef.current = true;
+    activePointerRef.current = event.pointerId;
     lastPointRef.current = point;
     configureStroke(context, event);
     context.beginPath();
@@ -165,7 +167,7 @@ const InterviewHandwritingEditor = ({
   };
 
   const handlePointerMove = (event) => {
-    if (!drawingRef.current) return;
+    if (activePointerRef.current !== event.pointerId) return;
     event.preventDefault();
     const context = canvasRef.current.getContext('2d');
     const point = getCanvasPoint(event);
@@ -178,33 +180,30 @@ const InterviewHandwritingEditor = ({
   };
 
   const finishStroke = (event) => {
-    if (!drawingRef.current) return;
-    drawingRef.current = false;
+    if (activePointerRef.current !== event.pointerId) return;
+    activePointerRef.current = null;
     lastPointRef.current = null;
-    canvasRef.current?.releasePointerCapture?.(event.pointerId);
-    saveCurrentPageSnapshot();
+    const canvas = canvasRef.current;
+    if (canvas.hasPointerCapture?.(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    pagesRef.current[currentPage] = canvas.toDataURL('image/png');
   };
 
   const changePage = (nextPage) => {
     if (nextPage < 0 || nextPage >= pagesRef.current.length) return;
-    saveCurrentPageSnapshot();
     setCurrentPage(nextPage);
   };
 
   const addPage = () => {
-    saveCurrentPageSnapshot();
     pagesRef.current.push(null);
     setPageCount(pagesRef.current.length);
     setCurrentPage(pagesRef.current.length - 1);
     setDirty(true);
   };
 
-  const deletePage = () => {
-    setShowPageActionConfirmation(true);
-  };
-
   const confirmPageAction = () => {
-    if (pageCount === 1) {
+    if (isTemplatePage) {
       pagesRef.current[0] = null;
       setPageVersion((value) => value + 1);
     } else {
@@ -234,23 +233,16 @@ const InterviewHandwritingEditor = ({
   const handleSave = async () => {
     setSaving(true);
     try {
-      const pages = [...saveCurrentPageSnapshot()];
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4',
-        compress: true,
-        putOnlyUsedFonts: true,
-      });
-
-      pages.forEach((pageImage, index) => {
-        if (index > 0) pdf.addPage('a4', 'portrait');
-        if (pageImage) {
-          pdf.addImage(pageImage, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
-        }
-      });
-
-      const pdfBlob = pdf.output('blob');
+      const template = await fetch(templatePdf);
+      if (!template.ok) {
+        toast.error('The TRG 203 form could not be loaded. Try saving again.');
+        return;
+      }
+      const bytes = await createInterviewNotesPdf(
+        await template.arrayBuffer(),
+        pagesRef.current,
+      );
+      const pdfBlob = new Blob([bytes], { type: 'application/pdf' });
       if (pdfBlob.size > MAX_PDF_SIZE) {
         toast.error(
           'The generated PDF is larger than 10MB. Delete unnecessary pages and try again.',
@@ -298,13 +290,13 @@ const InterviewHandwritingEditor = ({
         isOpen={showPageActionConfirmation}
         onClose={() => setShowPageActionConfirmation(false)}
         onConfirm={confirmPageAction}
-        title={pageCount === 1 ? 'Clear Page?' : 'Delete Page?'}
+        title={isTemplatePage ? 'Clear Handwriting?' : 'Delete Page?'}
         message={
-          pageCount === 1
-            ? 'Clear everything written on this page? This action cannot be undone.'
+          isTemplatePage
+            ? 'Clear all handwritten notes on the TRG 203 form? This action cannot be undone.'
             : `Delete page ${currentPage + 1}? This action cannot be undone.`
         }
-        confirmText={pageCount === 1 ? 'Clear Page' : 'Delete Page'}
+        confirmText={isTemplatePage ? 'Clear Handwriting' : 'Delete Page'}
         confirmButtonClass='bg-red-600 hover:bg-red-700 shadow-red-600/20'
       />
       <ConfirmationModal
@@ -323,14 +315,14 @@ const InterviewHandwritingEditor = ({
               Handwritten Interview Notes
             </h1>
             <p className='truncate text-xs text-slate-500 sm:text-sm'>
-              {cadetName || cadetId} · Page {currentPage + 1} of {pageCount}
+              {cadetName || cadetId} · {isTemplatePage ? 'TRG 203' : 'Blank Page'} · Page {currentPage + 1} of {pageCount}
             </p>
           </div>
 
           <div className='flex items-center gap-2'>
             <ToolbarButton
               onClick={handleSave}
-              disabled={saving}
+              disabled={editorBusy}
               variant='success'
               className='min-w-[116px]'
             >
@@ -355,6 +347,7 @@ const InterviewHandwritingEditor = ({
         <div className='mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3'>
           <ToolbarButton
             active={tool === 'pen'}
+            aria-pressed={tool === 'pen'}
             onClick={() => setTool('pen')}
           >
             <PenLine size={17} />
@@ -362,10 +355,19 @@ const InterviewHandwritingEditor = ({
           </ToolbarButton>
           <ToolbarButton
             active={tool === 'eraser'}
+            aria-pressed={tool === 'eraser'}
             onClick={() => setTool('eraser')}
           >
             <Eraser size={17} />
             Eraser
+          </ToolbarButton>
+          <ToolbarButton
+            active={isScrolling}
+            aria-pressed={isScrolling}
+            onClick={() => setTool('scroll')}
+          >
+            <Hand size={17} />
+            Scroll
           </ToolbarButton>
 
           <label className='flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600'>
@@ -386,7 +388,7 @@ const InterviewHandwritingEditor = ({
 
           <ToolbarButton
             onClick={() => changePage(currentPage - 1)}
-            disabled={currentPage === 0}
+            disabled={editorBusy || isTemplatePage}
             aria-label='Previous page'
             className='px-2'
           >
@@ -397,28 +399,37 @@ const InterviewHandwritingEditor = ({
           </span>
           <ToolbarButton
             onClick={() => changePage(currentPage + 1)}
-            disabled={currentPage === pageCount - 1}
+            disabled={editorBusy || currentPage === pageCount - 1}
             aria-label='Next page'
             className='px-2'
           >
             <ChevronRight size={18} />
           </ToolbarButton>
-          <ToolbarButton onClick={addPage}>
+          <ToolbarButton onClick={addPage} disabled={editorBusy}>
             <FilePlus2 size={17} />
-            Add Page
+            Add Blank Page
           </ToolbarButton>
           <ToolbarButton
-            onClick={deletePage}
+            onClick={() => setShowPageActionConfirmation(true)}
+            disabled={editorBusy}
             className='border-red-200 text-red-600 hover:bg-red-50'
           >
             <Trash2 size={17} />
-            {pageCount === 1 ? 'Clear Page' : 'Delete Page'}
+            {isTemplatePage ? 'Clear Handwriting' : 'Delete Page'}
           </ToolbarButton>
         </div>
       </header>
 
       <main className='min-h-0 flex-1 overflow-auto p-3 sm:p-6'>
-        <div className='relative mx-auto w-full max-w-[900px]'>
+        <div className='relative mx-auto w-full max-w-[900px] bg-white shadow-xl ring-1 ring-slate-300'>
+          <img
+            src={templatePreview}
+            alt='TRG 203 Trainee’s Preliminary Interview Sheet'
+            hidden={!isTemplatePage}
+            onLoad={() => setTemplateStatus('ready')}
+            onError={() => setTemplateStatus('error')}
+            className='pointer-events-none absolute inset-0 h-full w-full select-none'
+          />
           <canvas
             ref={canvasRef}
             width={CANVAS_WIDTH}
@@ -427,21 +438,25 @@ const InterviewHandwritingEditor = ({
             onPointerMove={handlePointerMove}
             onPointerUp={finishStroke}
             onPointerCancel={finishStroke}
-            onPointerLeave={(event) => {
-              if (event.pointerType === 'mouse') finishStroke(event);
-            }}
-            className={`block h-auto w-full select-none bg-white shadow-xl ring-1 ring-slate-300 ${
-              tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'
+            onLostPointerCapture={finishStroke}
+            aria-label='Interview notes handwriting area'
+            className={`relative block h-auto w-full select-none ${
+              isScrolling ? 'cursor-default' : tool === 'eraser' ? 'cursor-cell' : 'cursor-crosshair'
             }`}
             style={{
               aspectRatio: `${CANVAS_WIDTH} / ${CANVAS_HEIGHT}`,
-              touchAction: 'none',
+              touchAction: isScrolling ? 'pan-y' : 'none',
             }}
           />
-          {pageLoading && (
-            <div className='absolute inset-0 flex items-center justify-center bg-white/70'>
-              <Loader2 className='animate-spin text-blue-600' size={32} />
+          {(pageLoading || templateStatus === 'loading') && (
+            <div role='status' aria-label='Loading interview page' className='absolute inset-0 flex items-center justify-center bg-white/70'>
+              <Loader2 className='animate-spin text-blue-600' size={32} aria-hidden='true' />
             </div>
+          )}
+          {templateStatus === 'error' && (
+            <p role='alert' className='absolute inset-x-0 top-0 bg-white p-6 text-center text-sm text-red-700'>
+              The TRG 203 form could not be loaded. Close the editor and try again.
+            </p>
           )}
         </div>
       </main>
